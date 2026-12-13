@@ -1,0 +1,816 @@
+import * as T from 'three'
+import { V } from './hero.js'
+let seed = 22787
+function rand() {
+  seed = (Math.imul(1664525, seed) + 1013904223) >>> 0
+  return seed / 4294967296
+}
+const choose = (arr) => arr[Math.floor(rand() * arr.length)]
+const sun = V(-0.052, 0.212, -1).normalize()
+const noise = `
+float hash(vec2 x){
+ vec3 v=fract(vec3(x.xyx)*.1031);
+ v+=dot(v,v.yzx+33.33);
+ return fract((v.x+v.y)*v.z);
+}
+float noise(vec2 p){
+ vec2 a=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+ return mix(mix(hash(a),hash(a+vec2(1,0)),f.x),mix(hash(a+vec2(0,1)),hash(a+vec2(1)),f.x),f.y);
+}
+float cloud(vec2 p){
+ return noise(p)*.53+noise(p*2.1)*.26+noise(p*4.3)*.135+noise(p*9.7)*.07;
+}
+`
+function makeSky(scene) {
+  const sky = new T.Mesh(
+    new T.SphereGeometry(1610, 32, 16),
+    new T.ShaderMaterial({
+      side: T.BackSide,
+      depthWrite: false,
+      uniforms: { sun: { value: sun }, time: { value: 0 } },
+      vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+      fragmentShader:
+        noise +
+        `
+   varying vec3 v;uniform vec3 sun;uniform float time;
+   void main(){
+    vec3 d=normalize(v);float a=max(0.,dot(d,sun));
+    float y=max(d.y,0.);
+    vec3 sky=mix(vec3(.95,.42,.198),vec3(.10,.26,.53),smoothstep(.0,.43,y));
+    sky=mix(sky,vec3(.05,.16,.37),smoothstep(.55,1.,y));
+    vec2 uv=d.xz/(y+.1)*2.1+time*.003;
+    float f=cloud(uv+cloud(uv*.75)*1.4)+noise(uv*29.)*.034;
+    sky=mix(sky,mix(vec3(1.,.85,.72),vec3(.45,.456,.57),smoothstep(.59,.8,f)),smoothstep(.505,.635,f)*smoothstep(.0,.23,y));
+    sky+=vec3(.32,.105,.02)*pow(a,6.)+vec3(.76,.245,.045)*pow(a,85.)+vec3(1.,.66,.15)*pow(a,1200.);
+    sky=mix(sky,vec3(1.),smoothstep(.99958,.99968,a));
+    gl_FragColor=vec4(sky,1.);
+    #include <colorspace_fragment>
+   }`,
+    }),
+  )
+  scene.add(sky)
+  sky.renderOrder = 10
+  return sky
+}
+// Instanced towers share geometry. Instance dimensions set the window grid.
+function wallMaterial() {
+  const m = new T.MeshLambertMaterial()
+  m.onBeforeCompile = (shader) => {
+    shader.vertexShader =
+      'varying vec3 wp,wn,sz,lp; varying float style; attribute float design;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        `
+   #include <begin_vertex>
+   sz=vec3(instanceMatrix[0].x,instanceMatrix[1].y,instanceMatrix[2].z);
+   wp=(instanceMatrix*vec4(position,1.)).xyz;wn=normal;lp=position;style=design;
+  `,
+      )
+    shader.fragmentShader =
+      noise +
+      'varying vec3 wp,wn,sz,lp; varying float style;\n' +
+      shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `
+  float height=lp.y+.5;
+  vec3 D=normalize(wp-cameraPosition);
+  vec3 R=reflect(D,wn);
+  vec3 L=normalize(vec3(-.052,.212,-1.));
+  if(abs(wn.y)<.1){
+   float glass=step(2.5,style);
+   float deco=step(.5,style)*step(style,1.5);
+   float side=abs(wn.x);
+   float width=mix(sz.x,sz.z,side);
+   vec2 size=vec2(width,sz.y);
+   vec2 dims=floor(size/vec2(mix(3.05,1.96,glass),3.65)+.5);
+   vec2 uv=vec2(mix(lp.x,lp.z,side)+.5,height);
+   vec2 cell=uv*dims;
+   vec2 loc=fract(cell),dist=min(loc,1.-loc);
+   vec2 id=floor(cell)+floor(sz.xz*5.);
+   float rnd=hash(id);
+   float wallX=mix(.21,.024,glass),wallY=mix(.173,.038,glass);
+   if(abs(style-2.)<.1){wallX=.108;wallY=.112;}
+   if(deco>.5){wallX=.156;wallY=.079;}
+   vec2 d=dist-vec2(wallX,wallY);
+   vec2 fw=max(fwidth(cell),vec2(.001));
+   vec2 pane=smoothstep(-fw,fw,d);
+   float win=pane.x*pane.y;
+   float brick=step(style,.1);
+   vec2 br=wp.xy+vec2(wp.z,0.);
+   br*=vec2(2.,6.);br.x+=.5*mod(floor(br.y),2.);
+   vec3 frame=outgoingLight;
+   frame*=1.+brick*(.18*hash(floor(br))-.18*step(.94,fract(br.y)));
+   frame*=.72+.28*smoothstep(.0,.075,abs(d.x));
+   frame*=.52+.48*smoothstep(.0,.085,abs(d.y)+deco*.12);
+   frame+=.055*step(.93,loc.y)*(1.-glass);
+   frame*=1.-.35*step(abs(loc.x-.5),.24)*deco;
+   float band=step(.44,style)*step(style,1.56)*step(.391,dist.x);
+   vec3 glassCol=mix(vec3(.017,.029,.061),vec3(.21,.405,.65),smoothstep(-.08,.5,R.y+.04*rnd));
+   float sunGlow=pow(max(dot(L,R),0.),11.);
+   glassCol+=vec3(.89,.38,.16)*(1.23*sunGlow+.12)*smoothstep(-.1,.19,R.y+.05*rnd);
+   float blocks=hash(vec2(floor(atan(R.x,R.z)*48.),floor(sz.x)));
+   float tower=1.-smoothstep(0.,.025,R.y-.28*blocks+.12);
+   glassCol=mix(glassCol,vec3(.031,.051,.092)*(.45+blocks),tower*.83);
+   glassCol*=.35+.57*rnd+.28*glass;
+   float interior=step(.15,hash(id+114.))*step(.63,loc.y)*step(loc.y,.679);
+   glassCol+=vec3(.17,.144,.118)*interior*(1.-tower*.65);
+   glassCol*=1.-.34*step(.054,loc.x)*step(loc.x,.095);
+   glassCol+=vec3(.8,.4,.16)*pow(max(dot(L,R),0.),80.)*smoothstep(-.15,.18,R.y);
+   glassCol*=.68+.32*smoothstep(.0,.45,loc.x);
+   float shade=step(.85,hash(id+113.))*step(1.-loc.y,rnd);
+   glassCol+=vec3(.095,.076,.071)*shade;
+   if(rnd>.916)glassCol=mix(glassCol,vec3(1.,.54,.19)*(.3+.6*hash(id+26.)),.8);
+   glassCol*=.59+.41*smoothstep(.0,.072,min(d.x,d.y));
+   float mull=(1.-smoothstep(.009,.01+fw.x,abs(loc.x-.5)))*(1.-glass);
+   glassCol*=1.-.84*mull;
+   glassCol*=1.-.55*(1.-smoothstep(.012,.015+fw.y,abs(loc.y-.65)))*(1.-glass);
+   glassCol*=.85+.15*sin(28.*loc.y)*step(.68,rnd);
+   outgoingLight=mix(frame,glassCol,win);
+   outgoingLight+=vec3(.9,.51,.27)*pow(max(dot(L,D),0.),25.)*.14*smoothstep(-.3,.2,D.y);
+   outgoingLight+=vec3(.075,.041,.016)*smoothstep(.0,.08,loc.x)*step(loc.x,.115)*deco;
+   outgoingLight*=.94+.12*hash(floor(wp.xy*12.+wp.z*12.));
+   outgoingLight*=mix(.51,1.,smoothstep(.0,26.,wp.y));
+   outgoingLight*=1.-.37*exp(-.75*(1.-height)*sz.y);
+  }else{
+   vec2 uv=wp.xz;
+   float rim=min((.5-abs(lp.x))*sz.x,(.5-abs(lp.z))*sz.z);
+   outgoingLight=mix(outgoingLight,vec3(.091,.097,.124),.48)*(.88+.24*noise(uv*3.));
+   outgoingLight*=.43+.57*smoothstep(.0,1.3,rim);
+   outgoingLight*=.78+.22*step(.013,min(fract(uv.x*.35),fract(uv.y*.35)));
+  }
+  #include <opaque_fragment>
+  `,
+      )
+  }
+  return m
+}
+function streetMat() {
+  const m = new T.MeshLambertMaterial({ color: 0x565564 })
+  m.onBeforeCompile = (s) => {
+    s.vertexShader =
+      'varying vec3 wp;\n' +
+      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n wp=position;')
+    s.fragmentShader =
+      noise +
+      'varying vec3 wp;\n' +
+      s.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `
+   vec2 a=abs(mod(wp.xz+vec2(40.,48.),vec2(80.,96.))-vec2(40.,48.));
+   float u=min(a.x,a.y),v=max(a.x,a.y);
+   outgoingLight*=.77+noise(wp.xz*55.)*.29+noise(wp.xz*.45)*.21;
+   outgoingLight+=.026*noise(wp.xz*.36)*smoothstep(.45,.94,normalize(cameraPosition-wp).z);
+   if(u<7.6){
+    if(v>12.){
+     if(abs(u-.14)<.063)outgoingLight+=vec3(.46,.26,.038);
+     if((abs(u-3.55)<.078&&fract(v/6.)<.46)||abs(u-7.3)<.106)outgoingLight+=.21;
+    }else if(v>8.&&fract(u*.84)>.48)outgoingLight+=.28;
+    if(abs(v-12.8)<.2)outgoingLight+=.22;
+   }
+   #include <opaque_fragment>
+ `,
+      )
+  }
+  return m
+}
+const box = new T.BoxGeometry(),
+  obj = new T.Object3D(),
+  color = new T.Color()
+function setInstance(mesh, i, x, y, z, w, h, d, c, rot = 0) {
+  obj.position.set(x, y, z)
+  obj.scale.set(w, h, d)
+  obj.rotation.set(0, rot, 0)
+  obj.updateMatrix()
+  mesh.setMatrixAt(i, obj.matrix)
+  if (c != null) mesh.setColorAt(i, color.set(c))
+}
+function batch(scene, arr, material, geometry = box, cast = true) {
+  const mesh = new T.InstancedMesh(geometry, material, arr.length)
+  arr.forEach((a, i) => setInstance(mesh, i, ...a))
+  mesh.castShadow = cast
+  mesh.receiveShadow = true
+  scene.add(mesh)
+  return mesh
+}
+export function createWorld() {
+  seed = 22787
+  const scene = new T.Scene(),
+    sky = makeSky(scene)
+  scene.background = new T.Color(0xffd6b3)
+  scene.fog = new T.FogExp2(0xe7ad91, 0.00203)
+  const hemi = new T.HemisphereLight(0xfff5ff, 0x6579a4, 1.39),
+    light = new T.DirectionalLight(0xffb45f, 4.14)
+  scene.add(hemi, light, light.target)
+  light.castShadow = true
+  light.shadow.mapSize.set(2048, 2048)
+  Object.assign(light.shadow.camera, {
+    left: -127,
+    right: 127,
+    bottom: -127,
+    top: 127,
+    near: 1,
+    far: 570,
+  })
+  light.shadow.normalBias = 0.1
+  light.shadow.bias = -0.00019
+  const ground = new T.Mesh(new T.PlaneGeometry(976, 1168).rotateX(-Math.PI / 2), streetMat())
+  ground.receiveShadow = true
+  scene.add(ground)
+  const water = new T.Mesh(
+    new T.PlaneGeometry(3200, 3200).rotateX(-Math.PI / 2),
+    new T.MeshPhongMaterial({ color: 0x39657d, shininess: 70 }),
+  )
+  water.position.y = -1
+  scene.add(water)
+  const obstacles = [],
+    buildings = [],
+    blocks = [],
+    styles = [],
+    decor = [],
+    fine = [],
+    wood = [],
+    crowns = [],
+    lit = [],
+    indoors = []
+  const retail = [],
+    greens = [],
+    ambient = [],
+    streetSigns = []
+  const stone = [0xac9282, 0xc3a989, 0x887c79, 0x9f9389],
+    brick = [0x9e5440, 0x8d5346, 0x724039, 0x915645],
+    steel = [0x334156, 0x50627a, 0x607787, 0x414754]
+  const add = (x, y, z, w, h, d, c, r = 0) => decor.push([x, y, z, w, h, d, c, r])
+  const detail = (...args) => fine.push(args)
+  const solid = (x, z, w, d, base, y) =>
+    obstacles.push({ x, z, w, d, base, y, x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 })
+  const shrub = (x, z, h) => {
+    wood.push([x, h * 0.34, z, 0.25, h * 0.68, 0.25, 0x524336])
+    const hue = choose([0x548444, 0x69883c, 0x465f30, 0x9a9d3b, 0xae6d2a])
+    for (let k = 0; k < 4; k++)
+      crowns.push([
+        x + rand() * 2 - 1,
+        h * (0.55 + rand() * 0.31),
+        z + rand() * 2 - 1,
+        h * 0.29,
+        h * (0.26 + rand() * 0.14),
+        h * 0.29,
+        hue,
+        rand() * 6,
+      ])
+  }
+  function tower(x, z, w, d, base, h, style, c, far = false) {
+    const y = base + h
+    blocks.push([x, base + h / 2, z, w, h, d, c])
+    styles.push(style)
+    if (far) return
+    buildings.push({ x, z, w, d, base, y, x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 })
+    const trim = style > 2 ? 0x39465a : style === 0 ? 0x885e4c : 0xa99c8c
+    add(x, y - 0.53, z, w + 0.56, 0.76, d + 0.56, trim)
+    for (const s of [-1, 1]) {
+      add(x + s * (w / 2 - 0.14), y + 0.29, z, 0.32, 0.65, d, trim)
+      if (base !== 72 || s !== -1) add(x, y + 0.29, z + s * (d / 2 - 0.14), w, 0.65, 0.32, trim)
+    }
+    if (style === 1 || style === 4) {
+      for (let k = -1; k <= 1; k += 2) {
+        for (let j = 0; j < 5; j++) {
+          const xx = (j - 2) * (w / 4 - 0.15),
+            zz = (j - 2) * (d / 4 - 0.15)
+          add(x + xx, base + h * 0.5, z + k * (d / 2), 0.53, h + 1, 0.65, trim)
+          add(x + k * (w / 2), base + h * 0.5, z + zz, 0.65, h + 1, 0.53, trim)
+        }
+      }
+    }
+    if (style === 0 || style === 2) {
+      for (let k = 9; k < h - 2; k += 14) add(x, base + k, z, w + 0.41, 0.39, d + 0.41, trim)
+      if (rand() > 0.48) {
+        let side = choose([-1, 1]),
+          sx = x + side * (w / 2 + 0.7)
+        for (let k = 6; k < h - 4; k += 7) {
+          detail(sx, base + k, z, 1.46, 0.16, 5.6, 0x39373c)
+          detail(sx + side * 0.68, base + k + 0.9, z, 0.08, 0.1, 5.6, 0x302932)
+          for (let j = -2; j <= 2; j++)
+            detail(sx + side * 0.68, base + k + 0.45, z + j * 1.29, 0.08, 1, 0.08, 0x363340)
+        }
+      }
+    }
+    if (!base) {
+      retail.push([x, 2.19, z, w + 0.24, 4.4, d + 0.24, 0x475367])
+      add(x, 0.45, z, w + 0.46, 0.54, d + 0.46, 0x242938)
+      add(x, 3.99, z, w + 0.62, 0.94, d + 0.62, 0x233040)
+      for (let k of [-1, 1]) {
+        streetSigns.push([x + k * (w / 2 + 0.333), 4.01, z, 6.8, 0.78, 1, 0xffffff, (k * Math.PI) / 2])
+        streetSigns.push([x, 4.01, z + k * (d / 2 + 0.333), 6.8, 0.78, 1, 0xffffff, k > 0 ? 0 : Math.PI])
+      }
+      add(x, 4.61, z, w + 1, 0.42, d + 1, trim)
+      for (let k = -1; k <= 1; k += 2) {
+        const shop = choose([0xaa2533, 0x256057, 0xb28449, 0x272d40])
+        detail(x + k * (w / 2 + 0.92), 3.54, z, 2, 0.28, d * 0.62, shop)
+        for (let j = -2; j <= 2; j++) {
+          detail(x + k * (w / 2 + 0.18), 2.1, z + d * j * 0.205, 0.28, 4.22, 0.39, trim)
+          detail(x + w * j * 0.204, 2.1, z + k * (d / 2 + 0.18), 0.39, 4.22, 0.28, trim)
+        }
+        lit.push([x + k * (w / 2 + 0.22), 3.08, z, 0.12, 0.15, d * 0.59, 0xffcc85])
+      }
+    }
+  }
+  function roof(x, z, w, d, y) {
+    const n = 1 + Math.floor(rand() * 4)
+    for (let k = 0; k < n; k++) {
+      let a = x + (rand() - 0.5) * w * 0.64,
+        b = z + (rand() - 0.5) * d * 0.64
+      solid(a, b, 3.7, 2.68, y, y + 1.46)
+      add(a, y + 0.68, b, 3.7, 1.35, 2.68, 0x898689)
+      detail(a, y + 1.38, b, 2.84, 0.08, 2.12, 0x303441)
+      for (let j = 0; j < 5; j++) detail(a + j * 0.51 - 1.02, y + 1.46, b, 0.11, 0.06, 2, 0x636269)
+    }
+    if (rand() < 0.25) {
+      const a = x + w * 0.25,
+        b = z + d * 0.22
+      solid(a, b, 4.4, 4.4, y, y + 7.92)
+      for (const j of [-1, 1])
+        for (const k of [-1, 1]) detail(a + j * 1.42, y + 1.7, b + k * 1.42, 0.23, 3.5, 0.23, 0x423632)
+      wood.push([a, y + 5.3, b, 2.42, 4.6, 2.42, 0x875945])
+      for (let k = 0; k < 4; k++) wood.push([a, y + 3.3 + k * 1.33, b, 2.5, 0.13, 2.5, 0x352a2a])
+      wood.push([a, y + 7.72, b, 2.73, 0.36, 2.73, 0x384354])
+    }
+  }
+  function park(x, z) {
+    add(x, 0.23, z, 55, 0.3, 69, 0x617d47)
+    add(x, 0.43, z, 5, 0.1, 69, 0xbfac91)
+    add(x, 0.43, z, 55, 0.1, 5, 0xbfac91)
+    for (let j = 0; j < 30; j++)
+      shrub(
+        x + choose([-1, 1]) * (4 + rand() * 21),
+        z + choose([-1, 1]) * (4 + rand() * 28),
+        4 + rand() * 7,
+      )
+  }
+  function lobby(x, z, w, d, h, style, c) {
+    tower(x, z, w, d, 6.1, h - 6.1, style, c)
+    indoors.push({ x, z, w, d })
+    solid(x, z, 3.8, 3.8, 0, 5.95)
+    add(x, 0.19, z, w, 0.18, d, 0x92816c)
+    for (let i = -5; i <= 5; i++) {
+      detail(x + (w * i) / 11, 0.283, z, 0.026, 0.012, d, 0x4f4742)
+      detail(x, 0.283, z + (d * i) / 11, w, 0.012, 0.029, 0x4f4742)
+    }
+    for (let s of [-1, 1]) {
+      for (let side of [-1, 1]) {
+        let px = x + s * w * 0.335,
+          pz = z + side * d * 0.38
+        add(px, 0.65, pz, 1.68, 0.74, 1.68, 0xdfc69e)
+        add(px, 1.03, pz, 1.6, 0.11, 1.6, 0x362d32)
+        for (let i = 0; i < 5; i++)
+          greens.push([
+            px + 0.41 * Math.sin(i * 4),
+            1.66,
+            pz + 0.41 * Math.cos(i * 4),
+            0.44,
+            0.71 + 0.12 * (i % 3),
+            0.43,
+            0x447036,
+            i,
+          ])
+        ambient.push([px, 0.3, pz, 3.86, 1, 3.86, 0xffffff])
+      }
+      for (let k = -2; k <= 2; k++) {
+        const a = x + s * (w / 2 - 1),
+          b = z + k * (d / 5)
+        solid(a, b, 0.84, 1, 0, 5.7)
+        add(a, 0.61, b, 1.16, 0.79, 1.31, 0x453e42)
+        detail(a, 5.25, b, 1.06, 0.23, 1.24, 0xbf914e)
+        lit.push([a - 0.402 * s, 3.07, b, 0.03, 3.8, 0.076, 0xffcb72])
+      }
+      for (const k of [-1, 1]) {
+        add(x, 4.87, z + k * (d / 2 - 0.24), 9, 1.21, 0.49, 0x242834)
+        streetSigns.push([x, 4.87, z + k * (d / 2 + 0.025), 7, 0.82, 1, 0xffdc9a, k > 0 ? 0 : Math.PI])
+      }
+    }
+    add(x, 5.9, z, w, 0.36, d, 0x78695b)
+    for (let k = -2; k <= 2; k++) {
+      for (let s of [-1, 1]) {
+        add(x + s * (w / 2 - 1), 3, z + k * (d / 5), 0.78, 5.6, 1, 0xb5a276)
+        add(x + k * (w / 5), 3, z + s * (d / 2 - 1), 1, 5.6, 0.78, 0xb5a276)
+        if (k !== 0) {
+          const a = x + s * w * 0.28,
+            b = z + 5 * k
+          solid(a, b, 4.21, 1.26, 0, 1.14)
+          add(a, 0.46, b, 3.78, 0.25, 1.16, 0x302836)
+          add(a, 0.73, b, 4.25, 0.34, 1.34, 0x995343)
+          add(a, 1.03, b + 0.54 * Math.sign(k), 4.25, 0.71, 0.28, 0x753e33)
+          for (let j of [-1, 1]) add(a + 1.98 * j, 0.96, b, 0.28, 0.44, 1.34, 0x824031)
+          ambient.push([a, 0.305, b, 6, 1, 2.6, 0xffffff])
+        }
+      }
+      lit.push([x, 5.66, z + k * 5, w * 0.88, 0.15, 0.38, 0xffe4b2])
+    }
+    add(x, 0.43, z, 5.1, 0.27, 5.1, 0x32313d, 0.78)
+    add(x, 3, z, 1.27, 5.65, 1.27, 0x23374d, 0.78)
+    for (let k = 0; k < 6; k++) lit.push([x, 1.02 + k * 0.55, z, 3.24, 0.042, 3.24, 0xffd693, k * 0.31])
+    for (let i of [-1, 1])
+      for (let j of [-1, 1])
+        lit.push([x + w * 0.31 * i, 5.69, z + d * 0.31 * j, 0.12, 0.14, 8, 0xffda92])
+    for (let k = 0; k < 6; k++) add(x, 1 + k * 0.55, z, 3.2, 0.17, 3.2, 0xbe884c, k * 0.31)
+  }
+  for (let i = -6; i < 6; i++)
+    for (let j = -6; j < 6; j++) {
+      const x = i * 80 + 40,
+        z = j * 96 + 48
+      add(x, 0.1, z, 64, 0.21, 80, 0x9e9694)
+      for (const s of [-1, 1])
+        for (let k = -1; k <= 1; k++) {
+          if (rand() > 0.22) shrub(x + s * 29, z + k * 24, 5 + rand() * 3)
+          const a = x + s * 31,
+            b = z + k * 31 + 4
+          if (k === 0) {
+            detail(a, 1.1, b + 5, 1.1, 1.76, 0.79, 0x3c5455)
+            detail(a, 2.02, b + 5, 1.19, 0.17, 0.97, 0x303c44)
+            detail(a, 1.25, b + 8, 0.79, 2.2, 0.89, 0x902c28)
+            detail(a, 2.4, b + 8, 0.93, 0.17, 1.01, 0xc04c36)
+          }
+          if (k === -1) {
+            detail(a, 4.72, b - 7, 0.37, 0.99, 0.48, 0x1f2225)
+            detail(a, 3.02, b - 7, 0.14, 6, 0.14, 0x3e4449)
+            lit.push([a, 4.98, b - 6.74, 0.2, 0.2, 0.065, 0xff3a1f])
+            detail(a, 3.75, b - 7, 0.18, 0.4, 1.9, 0x166545)
+          }
+          detail(a, 3.23, b, 0.14, 6.48, 0.14, 0x353a40)
+          detail(a + s * 0.89, 6.47, b, 1.92, 0.12, 0.23, 0x414753)
+          lit.push([a + s * 1.61, 6.4, b, 1, 0.12, 0.39, 0xffdd99])
+        }
+      if ((i === -1 && j === -2) || (i === 2 && j === 0) || (rand() < 0.041 && Math.abs(i) > 1)) {
+        park(x, z)
+        continue
+      }
+      const special = (i === 0 && j === -3) || (i === -2 && j === 1) || (i === 2 && j === -2)
+      const split = !special && (rand() < 0.47 || Math.abs(x) < 50)
+      const count = split ? 4 : 2
+      for (let k = 0; k < count; k++) {
+        let a = x + (split ? (k % 2 ? 1 : -1) * 13.85 : 0),
+          b = z + (k < count / 2 ? -1 : 1) * 18.8
+        let w = (split ? 25 : 51) - rand() * 2,
+          d = 34 - rand() * 3
+        let style = choose([0, 0, 1, 2, 2, 3, 4]),
+          c = choose([brick, stone, stone, steel, steel][style])
+        let h = Math.round(
+          (22 + rand() ** 1.65 * 94 + (style >= 3 ? 21 : 0)) * (Math.abs(i) > 3 ? 0.7 : 1),
+        )
+        if (i === -1 && j === 0 && k === 1) {
+          h = 61
+          style = 1
+        }
+        if (i === 0 && j === 0 && k === 0) h = 112
+        if (i === 0 && j === -1 && k === 2) h = 118
+        if (i === -1 && j === -1 && k === 3) h = 96
+        if (i === 0 && j === -2 && k === 0) {
+          for (let t = 0; t < 5; t++)
+            tower(
+              a,
+              b,
+              25 - t * 4,
+              32 - t * 5,
+              t === 0 ? 0 : 108 + (t - 1) * 11,
+              t === 0 ? 108 : 11,
+              1,
+              0xcaa766,
+            )
+          add(a, 163, b, 0.72, 22, 0.72, 0xd2a563)
+          lit.push([a, 174, b, 0.95, 0.85, 0.95, 0xff6d33])
+          continue
+        }
+        if (special && k === 0) {
+          for (let t = 0; t < 5; t++)
+            tower(
+              a,
+              b,
+              49 - t * 8,
+              34 - t * 5,
+              t === 0 ? 0 : 112 + (t - 1) * 14,
+              t === 0 ? 112 : 14,
+              1,
+              0xc2ad8b,
+            )
+          add(a, 183, b, 0.94, 30, 0.94, 0xb69263)
+          lit.push([a, 198, b, 1.3, 1, 1.3, 0xff253d])
+          continue
+        }
+        if (
+          (i === 0 && j === -1 && k === 2) ||
+          (i === -1 && j === 0 && k === 3) ||
+          (i === 1 && j === 1 && k === 0)
+        )
+          lobby(a, b, w, d, h, style, c)
+        else tower(a, b, w, d, 0, h, style, c)
+        roof(a, b, w, d, h)
+      }
+    }
+  for (let i = 0; i < 700; i++) {
+    const side = choose([-1, 1]),
+      k = rand() < 0.5
+    tower(
+      k ? side * (660 + rand() * 360) : rand() * 2000 - 1000,
+      k ? rand() * 2000 - 1000 : side * (760 + rand() * 330),
+      22 + rand() * 25,
+      24 + rand() * 26,
+      0,
+      26 + rand() * 117,
+      choose([1, 3]),
+      choose(stone),
+      true,
+    )
+  }
+  tower(0, 63, 32, 12, 72, 5, 3, 0x35485a)
+  for (let k of [-1, 1]) add(k * 15, 37, 63, 2, 74, 10, 0x817971)
+  const geo = box.clone()
+  geo.setAttribute('design', new T.InstancedBufferAttribute(new Float32Array(styles), 1))
+  const walls = batch(scene, blocks, wallMaterial(), geo)
+  const basic = new T.MeshLambertMaterial()
+  const structures = batch(scene, decor, basic)
+  const details = batch(scene, fine, basic, box, false)
+  const trunks = batch(scene, wood, basic, new T.CylinderGeometry(1, 1, 1, 10))
+  const leaves = batch(
+    scene,
+    crowns,
+    new T.MeshLambertMaterial({ flatShading: true }),
+    new T.IcosahedronGeometry(1, 0),
+  )
+  const windows = batch(scene, retail, new T.MeshPhongMaterial({ color: 0xffffff, shininess: 55 }))
+  windows.material.onBeforeCompile = (s) => {
+    s.vertexShader =
+      'varying vec3 wp;\n' +
+      s.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n wp=(instanceMatrix*vec4(position,1.)).xyz;',
+      )
+    s.fragmentShader =
+      noise +
+      'varying vec3 wp;\n' +
+      s.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `
+    vec3 ray=normalize(wp-cameraPosition);
+    float u=wp.x+wp.z;
+    float frame=smoothstep(.0,.06,abs(fract(u*.55)-.5));
+    vec2 uv=vec2(u,wp.y)+.96*vec2(ray.x+ray.z,ray.y);
+    float panes=hash(floor(uv*vec2(1.76,3.6)));
+    vec3 room=mix(vec3(.018,.021,.038),vec3(.22,.11,.055),panes)*step(fract(uv.y*3.6),.79);
+    room+=vec3(.68,.39,.16)*step(.92,fract(uv.x*.127))*step(1.,wp.y);
+    outgoingLight=(outgoingLight*.58+room*.68+vec3(.056,.066,.085)*(.5+ray.y))*frame;
+    if(abs(wp.y-2.85)<.042)outgoingLight=vec3(.014);
+    #include <opaque_fragment>
+  `,
+      )
+  }
+  const foliage = batch(scene, greens, basic, new T.IcosahedronGeometry(1, 1))
+  const shade = batch(
+    scene,
+    ambient,
+    new T.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      vertexShader:
+        'varying vec2 p;void main(){p=uv-.5;gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);}',
+      fragmentShader:
+        'varying vec2 p;void main(){gl_FragColor=vec4(.01,.01,.023,.63*(1.-smoothstep(.19,.49,length(p))));}',
+    }),
+    new T.PlaneGeometry().rotateX(-Math.PI / 2),
+    false,
+  )
+  const stores = []
+  if (typeof document !== 'undefined') {
+    const names = [
+      'NORTH   &   CO.',
+      'A T L A S',
+      'CENTRAL   CAFÉ',
+      'WEST   AVE',
+      'M E R I D I A N',
+      'UNION   MARKET',
+      'HOTEL   LYRA',
+      'M O N R O E',
+    ]
+    for (let k = 0; k < names.length; k++) {
+      const c = document.createElement('canvas')
+      c.width = 512
+      c.height = 64
+      const ctx = c.getContext('2d')
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#fff3d3'
+      ctx.font = 'bold 44px sans-serif'
+      ctx.fillText(names[k], 256, 49)
+      const tex = new T.CanvasTexture(c)
+      tex.colorSpace = T.SRGBColorSpace
+      tex.anisotropy = 4
+      const list = streetSigns.filter(
+        (a) => Math.abs(Math.floor(a[0] * 32 + a[2] * 5)) % names.length === k,
+      )
+      stores.push([
+        batch(
+          scene,
+          list,
+          new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }),
+          new T.PlaneGeometry(),
+          false,
+        ),
+        list,
+      ])
+    }
+  }
+  const lamps = batch(scene, lit, new T.MeshBasicMaterial(), box, false)
+  const motion = population(scene, basic)
+  // Compact the visible instances before upload. Keep nearby off-screen shadow casters.
+  const frustum = new T.Frustum(),
+    vp = new T.Matrix4(),
+    sphere = new T.Sphere()
+  function group(mesh, data, range) {
+    const attrib = mesh.geometry.attributes.design
+    let list = data.map((a, i) => ({ a, i, r: Math.hypot(a[3], a[4], a[5]) * 0.5, dist: 0 }))
+    mesh.frustumCulled = false
+    return (p, economy) => {
+      const visible = []
+      for (const entry of list) {
+        let { a, r } = entry
+        let dx = a[0] - p.x,
+          dy = a[1] - p.y,
+          dz = a[2] - p.z
+        entry.dist = dx * dx + dy * dy + dz * dz
+        if (entry.dist > ((economy ? range * 0.74 : range) + r) ** 2) continue
+        sphere.center.set(a[0], a[1], a[2])
+        sphere.radius = r
+        if (
+          (economy || !mesh.castShadow || entry.dist > (95 + r) ** 2) &&
+          !frustum.intersectsSphere(sphere)
+        )
+          continue
+        visible.push(entry)
+      }
+      if (attrib) visible.sort((a, b) => a.dist - b.dist)
+      for (let i = 0; i < visible.length; i++) {
+        let e = visible[i]
+        setInstance(mesh, i, ...e.a)
+        if (attrib) attrib.setX(i, styles[e.i])
+      }
+      mesh.count = visible.length
+      if (attrib) attrib.needsUpdate = true
+      mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true
+    }
+  }
+  const groups = [
+    ...stores.map(([m, list]) => group(m, list, 79)),
+    group(windows, retail, 247),
+    group(foliage, greens, 98),
+    group(shade, ambient, 60),
+    group(walls, blocks, 925),
+    group(structures, decor, 216),
+    group(details, fine, 116),
+    group(leaves, crowns, 217),
+    group(trunks, wood, 181),
+    group(lamps, lit, 136),
+  ]
+  walls.renderOrder = -4
+  structures.renderOrder = -3
+  ground.renderOrder = 1
+  water.renderOrder = 2
+  return {
+    scene,
+    light,
+    buildings,
+    indoors,
+    obstacles,
+    details,
+    update(cam, p, t) {
+      cam.updateMatrixWorld()
+      frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
+      for (const update of groups) update(p, !light.castShadow)
+      light.target.position.copy(p)
+      light.position.set(0.43, 0.6, -1).normalize().multiplyScalar(285).add(p)
+      sky.position.copy(cam.position)
+      sky.material.uniforms.time.value = t
+      motion(t, p)
+    },
+  }
+}
+function population(scene, material) {
+  const vehicles = [],
+    walkers = []
+  for (let i = 0; i < 320; i++)
+    vehicles.push({
+      z: rand() > 0.5,
+      lane: choose([-1, 1]),
+      axis: Math.round(rand() * 10 - 5),
+      v: 7 + rand() * 7,
+      offset: rand() * 900,
+      c: choose([0xfcb321, 0xfbba34, 0x9b2732, 0xbdb8b2, 0x203153, 0x121526, 0x556479]),
+    })
+  for (let i = 0; i < 960; i++)
+    walkers.push({
+      x: (Math.floor(rand() * 10) - 5) * 80 + choose([-1, 1]) * (9.2 + rand() * 2.7),
+      z: Math.floor(rand() * 10 - 5) * 96 + 48,
+      v: 0.033 + rand() * 0.027,
+      offset: rand() * 2,
+      c: choose([0xc62e45, 0x6e98af, 0x262833, 0x343b49, 0x695d73, 0x978056]),
+    })
+  function pool(n, mat) {
+    const m = new T.InstancedMesh(box, mat, n)
+    m.castShadow = m.receiveShadow = true
+    m.frustumCulled = false
+    scene.add(m)
+    return m
+  }
+  const wheels = new T.InstancedMesh(
+    new T.CylinderGeometry(0.34, 0.34, 0.19, 12).rotateZ(Math.PI / 2),
+    material,
+    1400,
+  )
+  wheels.frustumCulled = false
+  scene.add(wheels)
+  const cars = pool(2200, material),
+    lights = pool(800, new T.MeshBasicMaterial()),
+    people = pool(1500, material)
+  return (t, p) => {
+    let n = 0,
+      j = 0,
+      l = 0,
+      tire = 0
+    for (const a of vehicles) {
+      const u = (((a.offset + t * a.v) % 920) - 460) * a.lane,
+        b = a.axis * (a.z ? 80 : 96) + (a.z ? -1 : 1) * a.lane * 2.58
+      const x = a.z ? b : u,
+        z = a.z ? u : b
+      if (Math.abs(x - p.x) > 191 || Math.abs(z - p.z) > 191) continue
+      const car = (dx, y, dz, w, h, d, c, m = cars) =>
+        setInstance(
+          m,
+          m === cars ? n++ : l++,
+          x + (a.z ? dx : dz),
+          y,
+          z + (a.z ? dz : dx),
+          a.z ? w : d,
+          h,
+          a.z ? d : w,
+          c,
+        )
+      car(0, 0.6, 0, 1.91, 0.67, 4.34, a.c)
+      car(0, 1.12, 0, 1.66, 0.57, 2.67, 0x213347)
+      car(0, 1.43, 0, 1.65, 0.13, 2.48, a.c)
+      if (a.c === 0xfcb321) car(0, 1.62, 0, 0.74, 0.26, 0.34, 0xfff6cb, lights)
+      for (let s of [-1, 1]) {
+        if (Math.hypot(x - p.x, z - p.z, p.y) < 77)
+          for (let k of [-1, 1]) {
+            let dx = k * 0.916,
+              dz = s * 1.34
+            setInstance(
+              wheels,
+              tire++,
+              x + (a.z ? dx : dz),
+              0.348,
+              z + (a.z ? dz : dx),
+              1,
+              1,
+              1,
+              0x141420,
+              a.z ? 0 : Math.PI / 2,
+            )
+            setInstance(
+              wheels,
+              tire++,
+              x + (a.z ? dx : dz),
+              0.348,
+              z + (a.z ? dz : dx),
+              0.58,
+              1.09,
+              0.58,
+              0x88888b,
+              a.z ? 0 : Math.PI / 2,
+            )
+          }
+        car(0, 0.393, s * 2.19, 1.87, 0.126, 0.14, 0x292a32)
+        car(0, 0.584, s * 2.18, 0.55, 0.17, 0.04, 0xead594)
+        car(0.82 * s, 1.13, 0.12, 0.06, 0.66, 0.087, a.c)
+        car(0.94 * s, 1.05, 0.96, 0.28, 0.18, 0.16, a.c)
+        car(s * 0.64, 0.72, a.lane * 2.19, 0.46, 0.22, 0.07, 0xffefa7, lights)
+        car(s * 0.66, 0.72, -a.lane * 2.19, 0.49, 0.21, 0.07, 0xe92524, lights)
+      }
+    }
+    for (const a of walkers) {
+      let z = a.z + (Math.abs(((a.offset + t * a.v) % 2) - 1) - 0.5) * 70
+      if (Math.abs(a.x - p.x) > 137 || Math.abs(z - p.z) > 137) continue
+      let k = Math.sin(t * 8 + a.offset * 16)
+      setInstance(people, j++, a.x, 1.39, z, 0.45, 0.68, 0.31, a.c)
+      setInstance(people, j++, a.x, 1.89 + 0.03 * k, z, 0.26, 0.32, 0.26, 0xa87754)
+      for (let s of [-1, 1]) {
+        setInstance(people, j++, a.x + 0.112 * s, 0.66, z + k * 0.134 * s, 0.158, 0.87, 0.17, 0x242231)
+        setInstance(people, j++, a.x + 0.27 * s, 1.294, z - k * 0.14 * s, 0.11, 0.56, 0.12, a.c)
+      }
+    }
+    for (const [m, c] of [
+      [wheels, tire],
+      [cars, n],
+      [people, j],
+      [lights, l],
+    ]) {
+      m.count = c
+      m.instanceMatrix.needsUpdate = true
+      if (m.instanceColor) m.instanceColor.needsUpdate = true
+    }
+  }
+}

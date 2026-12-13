@@ -1,0 +1,9 @@
+node_modules/
+work/
+attachments/
+generated_images/
+library-files/
+shared/
+scratch/
+dist/*.zip
+.env*

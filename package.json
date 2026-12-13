@@ -1,0 +1,21 @@
+{
+  "name": "horizonte",
+  "version": "1.0.0",
+  "description": "Sandbox 3D de balanceo y exploración urbana",
+  "scripts": {
+    "test": "node tests/physics.mjs",
+    "build": "node build.mjs",
+    "start": "node server.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/anton": "^5.3.1",
+    "@fontsource/barlow": "^5.3.1",
+    "@fontsource/barlow-condensed": "^5.3.1",
+    "esbuild": "^0.28.2",
+    "three": "^0.178.0"
+  },
+  "private": true
+}
