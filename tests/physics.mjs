@@ -64,6 +64,45 @@ g.reset()
 g.p.set(world.indoors[0].x, 1.01, world.indoors[0].z + 8)
 frames(12)
 assert(g.state.ground && !g.state.wall)
+g.reset()
+g.input.zip = true
+frames(1)
+assert(g.state.pull > 0 && g.state.swing)
+assert(
+  world.buildings.some((b) => {
+    const a = g.state.anchor
+    return (
+      a.y >= b.base &&
+      a.y <= b.y &&
+      a.x >= b.x0 - 0.001 &&
+      a.x <= b.x1 + 0.001 &&
+      a.z >= b.z0 - 0.001 &&
+      a.z <= b.z1 + 0.001
+    )
+  }),
+)
+frames(26)
+assert(!g.state.swing && g.state.refresh > 0)
+g.input.zip = true
+frames(1)
+assert(!g.state.pull)
+g.street()
+frames(2)
+assert(g.p.y < 2 && g.state.ground)
+g.input.jump = true
+frames(3)
+g.input.keys.KeyD = true
+g.input.jump = true
+frames(2)
+assert(g.state.flip > 0)
+g.input.keys = {}
+g.reset()
+g.input.hold = true
+frames(84)
+g.input.hold = false
+frames(1)
+assert(g.state.perfect > 0)
+console.log('OK · Impulso de red, recarga, calle, acrobacia y salida perfecta.')
 const display = { style: {} }
 globalThis.document = { querySelector: () => display }
 const record = {}

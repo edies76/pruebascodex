@@ -1,0 +1,44 @@
+HORIZONTE · Recursos visuales
+
+Los siguientes recursos de MakeHuman, Quaternius y Poly Haven se publicaron
+bajo CC0 1.0 Universal. https://creativecommons.org/publicdomain/zero/1.0/
+Esta dedicación se refiere a los recursos originales.
+
+Malla y pesos del cuerpo · MakeHuman Community
+https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data
+Créditos de los datos originales y sus cabeceras
+Data Collection AB, Joel Palmius, Jonas Hauquier y Manuel Bastioni.
+3dobjs/base.obj
+rigs/default.mhskel
+rigs/default_weights.mhw
+targets/macrodetails/caucasian-male-young.target
+targets/macrodetails/universal-male-young-maxmuscle-averageweight.target
+Se aplicaron los dos modificadores, se adaptaron proporciones y articulaciones,
+se agruparon las influencias del esqueleto y se cuantizaron los pesos para
+art/athlete.json. La máscara y el material del traje se construyen en el juego.
+
+Peatones y movimiento · Quaternius, Ultimate Animated Character Pack
+https://quaternius.com/packs/ultimatedanimatedcharacter.html
+https://opengameart.org/content/animated-characters-pack
+Casual_Female, Casual2_Male, Casual3_Female, Suit_Male y Worker_Male.
+Se editaron proporciones y colores de vértices en Blender y se exportaron
+cinco GLB con Idle, Walk, Run, Victory, Jump y Roll. art/locomotion.json
+contiene muestras de dirección de las extremidades del modelo Casual2_Male
+para adaptar el movimiento al esqueleto del protagonista.
+
+Panorama y materiales · Poly Haven
+https://polyhaven.com/license
+Kloppenheim 06 · Greg Zaal · https://polyhaven.com/a/kloppenheim_06
+Red Brick 03 · Rob Tuytel · https://polyhaven.com/a/red_brick_03
+Asphalt 02 · Rob Tuytel · https://polyhaven.com/a/asphalt_02
+Concrete Wall 004 · Charlotte Baglioni y Dario Barresi
+https://polyhaven.com/a/concrete_wall_004
+Se redujo el rango dinámico del panorama y se convirtió a assets/sky.webp.
+Los mapas de color se redujeron a 768 px. Las texturas terminadas en N
+combinan dos componentes de la normal y la rugosidad a 512 px.
+
+Otros elementos
+La ilustración del menú se generó para este proyecto. El diseño del personaje
+se adaptó a partir de las capturas proporcionadas por el usuario. Spider-Man
+y sus marcas pertenecen a sus respectivos titulares y quedan fuera de CC0.
+Proyecto de aficionados sin afiliación oficial.

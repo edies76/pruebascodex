@@ -1,3 +1,4 @@
+import { stridePose } from './locomotion.js'
 import * as T from 'three'
 import { V } from './hero.js'
 const { clamp, damp, lerp } = T.MathUtils
@@ -56,10 +57,70 @@ export function gameplay(world, hero, fx) {
     z: 0,
     hold: false,
     jump: false,
+    zip: false,
     sensitivity: 1,
     auto: true,
   }
   let solids = []
+  let pull = 0,
+    refresh = 0,
+    trick = 0,
+    jumpAnim = 0,
+    rollAnim = 0,
+    walking = 0,
+    feedback = '',
+    notice = 0,
+    perfect = 0,
+    bank = 0,
+    crouch = 1
+  function signal(name, duration = 0.94) {
+    feedback = name
+    notice = duration
+  }
+  function impulse(fwd) {
+    if (refresh > 0) return
+    // A web zip pulls to an actual visible surface, including a lower rooftop.
+    let best = Infinity,
+      target = null
+    for (const b of near) {
+      if (p.y + 24 < b.base) continue
+      const aim = p.clone().addScaledVector(fwd, 39)
+      const x = clamp(aim.x, b.x0, b.x1),
+        z = clamp(aim.z, b.z0, b.z1)
+      const d = V(x - p.x, Math.min(b.y, p.y + 24) - p.y, z - p.z)
+      if (d.y < -25 || d.dot(fwd) < 9 || d.length() > 83) continue
+      const score =
+        Math.abs(d.dot(fwd) - 39) +
+        Math.abs(d.x * fwd.z - d.z * fwd.x) * 1.19 +
+        Math.abs(14 - d.y) * 0.61
+      if (score >= best) continue
+      if (d.y < 24 && p.y > b.y) d.y = b.y - p.y
+      const hit = cast(p, d, b)
+      if (hit <= 0.02) continue
+      d.multiplyScalar(hit)
+      if (d.length() < 9 || near.some((o) => o !== b && cast(p, d, o) < 0.985)) continue
+      best = score
+      target = d.add(p)
+    }
+    if (!target) {
+      signal('Sin anclaje a la vista')
+      return
+    }
+    anchor = target
+    age = 0
+    pull = 0.37
+    refresh = 1.2
+    ground = false
+    wall = null
+    wallCool = 0.24
+    const to = anchor.clone().sub(p)
+    hand = to.z * fwd.x - to.x * fwd.z > 0 ? 1 : -1
+    rope = to.length()
+    v.lerp(to.normalize().multiplyScalar(Math.min(60, Math.max(40, v.length() + 14))), 0.77)
+    v.y = Math.max(6, v.y)
+    fx('zip')
+    signal('Impulso de red', 0.58)
+  }
   let yaw,
     pitch,
     facing,
@@ -86,6 +147,12 @@ export function gameplay(world, hero, fx) {
     lookTimer = 0,
     justStarted = true
   function reset() {
+    pull = refresh = jumpAnim = rollAnim = notice = perfect = bank = walking = 0
+    crouch = 1
+    flipped = false
+    wasHeld = false
+    lookTimer = 0
+    input.zip = false
     p.set(0, 78.01, 57.69)
     v.set(0, 0, 0)
     ground = true
@@ -114,6 +181,7 @@ export function gameplay(world, hero, fx) {
     if (anchor) {
       if (age > 0.22 && v.y > 0) v.y += Math.min(3.1, v.y * 0.18)
       anchor = null
+      pull = 0
       cool = auto ? 0.23 : 0.036
       fx('off')
     }
@@ -143,7 +211,8 @@ export function gameplay(world, hero, fx) {
           Math.abs(front - seek) * 1.13 +
           Math.abs(Math.abs(side) - 14) * 0.94 +
           Math.max(0, 33 - dy) * 0.82 +
-          (Math.sign(side) === hand ? 17 : 0)
+          (Math.sign(side) === hand ? 17 : 0) -
+          Math.sign(side) * clamp(+!!input.keys.KeyD - +!!input.keys.KeyA + input.x, -1, 1) * 19
         if (s >= score) continue
         delta.y = dy
         if (near.some((o) => o !== b && cast(p, delta, o) < 0.986)) continue
@@ -237,6 +306,10 @@ export function gameplay(world, hero, fx) {
       if (!original) {
         if (anchor) release(true)
         land = clamp(-v.y / 34, 0.18, 1)
+        if (v.y < -18 && Math.hypot(v.x, v.z) > 9) {
+          rollAnim = 0.58
+          land = 0.35
+        }
         if (v.y < -3) fx('land')
       }
       v.y = 0
@@ -247,6 +320,12 @@ export function gameplay(world, hero, fx) {
   }
   function step(dt) {
     t += dt
+    refresh = Math.max(0, refresh - dt)
+    notice -= dt
+    perfect -= dt
+    jumpAnim = Math.max(0, jumpAnim - dt)
+    rollAnim = Math.max(0, rollAnim - dt)
+    if (!justStarted) crouch = Math.max(0, crouch - dt * 4.9)
     cool -= dt
     wallCool -= dt
     lookTimer -= dt
@@ -262,8 +341,35 @@ export function gameplay(world, hero, fx) {
       move = fwd.clone().multiplyScalar(z).addScaledVector(right, x).clampLength(0, 1)
     const moving = move.length() > 0.08,
       speed = Math.hypot(v.x, v.z)
-    if (moving || held || input.jump) justStarted = false
-    if (!held && anchor) release()
+    if (moving || held || input.jump || input.zip) justStarted = false
+    bank = damp(bank, x, 6, dt)
+    if (input.zip) {
+      input.zip = false
+      impulse(fwd)
+    }
+    if (pull > 0) {
+      pull -= dt
+      const to = anchor.clone().sub(p)
+      if (pull <= 0 || to.length() < 5.2) {
+        release(true)
+        v.y += 3.4
+      } else {
+        rope = to.length() + 1.8
+        v.lerp(
+          to.normalize().multiplyScalar(Math.min(62, Math.max(41, v.length() + 5))),
+          1 - Math.exp(-dt * 6),
+        )
+      }
+    } else if (!held && anchor) {
+      if (age > 0.47 && v.y > 6.5 && v.y < 23 && v.dot(fwd) > 18) {
+        v.addScaledVector(fwd, 3.9)
+        v.y += 2.4
+        perfect = 0.52
+        signal('Salida perfecta')
+        fx('perfect')
+      }
+      release()
+    }
     if (!held && wasHeld) cool = 0
     wasHeld = held
     if (held && !anchor && cool <= 0 && !wall) {
@@ -277,6 +383,7 @@ export function gameplay(world, hero, fx) {
       }
     }
     if (input.jump) {
+      rollAnim = 0
       if (wall) {
         v.copy(wall.normal).multiplyScalar(13)
         v.y = 15
@@ -286,12 +393,15 @@ export function gameplay(world, hero, fx) {
         if (!moving || speed < 5) v.addScaledVector(moving ? move : fwd, 7)
         ground = false
         v.y = 12.8
+        jumpAnim = 0.56
       } else if (anchor) {
         release()
         v.y += 5
         cool = 0.3
       } else if (!flipped) {
         flip = 0.62
+        trick = Math.abs(x) > 0.3 ? Math.sign(x) : z < -0.3 ? 2 : 0
+        signal(trick === 2 ? 'Mortal atrás' : trick ? 'Giro lateral' : 'Mortal adelante', 0.72)
         flipped = true
         fx('off')
       }
@@ -321,18 +431,24 @@ export function gameplay(world, hero, fx) {
       }
     } else {
       if (ground) {
-        const target = k.ShiftLeft || k.ShiftRight ? 15 : input.z > 0.65 ? 10 : 6
+        const target =
+          rollAnim > 0 ? Math.max(9, speed) : k.ShiftLeft || k.ShiftRight ? 14 : input.z > 0.65 ? 9 : 4.7
         v.x = damp(v.x, move.x * target, speed > 16 ? 3 : 11, dt)
         v.z = damp(v.z, move.z * target, speed > 16 ? 3 : 11, dt)
       } else {
         v.y = Math.max(-69, v.y - dt * (k.ControlLeft || k.KeyC ? 52 : 27))
         v.addScaledVector(move, dt * (anchor ? 13 : 11))
         const side = v.dot(right)
-        if (held || z > 0.1) {
+        if (pull <= 0 && (held || z > 0.1)) {
+          if (Math.abs(x) > 0.12 && speed > 11) {
+            const yawChange = -x * dt * (anchor ? 0.91 : 0.68)
+            v.applyAxisAngle(UP, yawChange)
+            if (input.auto && lookTimer <= 0) yaw -= yawChange * 0.72
+          }
           const correction = clamp(side - x * 17, -24, 24)
           v.addScaledVector(right, -correction * dt * (held ? 2.55 : 1.45))
         }
-        if (anchor) {
+        if (anchor && pull <= 0) {
           age += dt
           const bottom = Math.max(6.2, anchor.y - rope)
           const reel = Math.max(0, bottom - anchor.y + rope, rope - p.distanceTo(anchor) - 1.1)
@@ -379,6 +495,7 @@ export function gameplay(world, hero, fx) {
     else facing = turn(facing, yaw, dt * 4)
     if (flip > 0) flip = Math.max(0, flip - dt)
     running = damp(running, ground || wall ? clamp(v.length() / 6, 0, 1) : 0, 10, dt)
+    walking = (walking + dt * Math.min(2.39, 0.48 + v.length() * 0.154)) % 1
     phase += dt * Math.min(19, 5 + v.length() * 1.03)
     flight = damp(flight, !ground && !wall ? 1 : 0, 12, dt)
     poseSwing = damp(poseSwing, anchor ? 1 : 0, 16, dt)
@@ -398,47 +515,60 @@ export function gameplay(world, hero, fx) {
     const { root } = hero
     if (justStarted) {
       root.position.copy(p)
-      root.position.y -= 0.055
-      root.rotation.set(0, -facing, 0, 'YXZ')
-      hero.pose(
-        -0.18 + 0.016 * Math.sin(t * 2),
-        0.23,
-        -0.04,
-        [0.11 + 0.04 * Math.sin(t * 1.4), -0.32 + 0.19 * Math.sin(t * 0.82)],
-        (s, sh, hip) => {
-          const e = sh.clone().add(V(s * 0.115, -0.265, 0.066))
-          return [
-            e,
-            e.clone().add(V(s * 0.022, -0.229, -0.115)),
-            hip.clone().add(V(0.093 * s, -0.392, -0.117 * s - 0.077)),
-            V(0.244 * s, -0.864, -0.236 * s),
-            [0, -s * 0.21, 0],
-            null,
-            0.97,
-          ]
-        },
-      )
+      root.position.y -= 0.691
+      root.rotation.set(0, -facing - 0.12, 0, 'YXZ')
+      hero.portrait(t)
       contact.visible = true
       contact.position.set(p.x, p.y - 0.994, p.z)
       filament.visible = strand.visible = false
       return
+    }
+    let previous
+    if (crouch > 0) {
+      hero.portrait(t)
+      previous = hero.limbs.map((l) => [
+        l.fore.position.clone(),
+        l.palm.position.clone(),
+        l.shin.position.clone(),
+        l.boot.position.clone(),
+      ])
     }
     const run = running,
       a = flight,
       sw = poseSwing
     root.position.copy(p)
     root.position.y += Math.cos(phase * 2) * 0.038 * run - 0.21 * land + 0.009 * Math.sin(t * 2)
-    root.rotation.set(flip ? -(1 - flip / 0.62) * Math.PI * 2 : 0, -facing, 0, 'YXZ')
+    const spin = flip ? (1 - flip / 0.62) * Math.PI * 2 : 0
+    const recovery = rollAnim / 0.58
+    root.position.y -= 0.29 * Math.sin(Math.PI * recovery) + 0.69 * crouch
+    root.rotation.set(
+      trick === 2 ? spin : trick === 0 ? -spin : 0,
+      -facing - 0.12 * crouch,
+      (Math.abs(trick) === 1 ? -spin * trick : 0) - 0.2 * bank * a,
+      'YXZ',
+    )
     const local = anchor
       ? anchor.clone().sub(p).applyAxisAngle(UP, facing).normalize()
       : V(hand * 0.25, 1, 0)
     const lean = Math.sin(phase) * run * 0.15
     hero.pose(
-      tilt,
-      lean + 0.15 * a * hand,
-      -0.34 * sw * hand,
+      lerp(tilt, -0.67, crouch),
+      lerp(lean + 0.15 * a * hand, 0.83, crouch),
+      lerp(-0.34 * sw * hand, 0.19, crouch),
       [clamp(-tilt * 0.67, -0.44, 0.86), 0.16 * Math.sin(t * 1.3) * (1 - a), 0],
       (s, sh, hip) => {
+        const gait = stridePose(
+          s,
+          sh,
+          hip,
+          t,
+          walking,
+          v.length(),
+          run,
+          jumpAnim / 0.56,
+          rollAnim / 0.58,
+        )
+        if (ground && !wall && a < 0.01 && !previous) return gait
         const stride = Math.sin(phase) * s,
           cycle = Math.cos(phase) * s
         let armAngle = run * stride * 1.02 - 0.13
@@ -492,7 +622,13 @@ export function gameplay(world, hero, fx) {
           -0.421 * Math.cos(calf),
           -0.421 * Math.sin(calf),
         ).add(knee)
+        if (!wall) {
+          const blend = Math.max(1 - a, jumpAnim / 0.56)
+          for (let [i, pt] of [e, w, knee, foot].entries()) pt.lerp(gait[i], blend)
+        }
         if (ground || wall) foot.y = Math.max(foot.y, -0.924 + land * 0.21)
+        if (previous)
+          for (let [i, pt] of [e, w, knee, foot].entries()) pt.lerp(previous[s < 0 ? 0 : 1][i], crouch)
         return [e, w, knee, foot, [-0.85 * a - 0.49 * lift, -s * 0.16, 0], null, run * 1.6 + sw * 1.22]
       },
     )
@@ -518,10 +654,12 @@ export function gameplay(world, hero, fx) {
     if (lookTimer <= 0 && input.auto && !ground && !wall && speed > 8)
       pitch = damp(pitch, 0.208 - clamp(v.y * 0.009, -0.47, 0.23), 1.57, dt)
     const target = p.clone()
-    target.y += 0.42
-    const dist = (justStarted ? 4.28 : 4.15) + factor * 0.79
+    target.y += 0.385 - crouch * 0.72
+    const side = V(-fwd.z, 0, fwd.x)
+    target.addScaledVector(side, 0.49 * crouch + 0.26 * bank * flight)
+    const dist = 4.0 - 1.69 * crouch + factor * 0.79
     const delta = fwd.clone().multiplyScalar(-dist * Math.cos(pitch))
-    if (justStarted) delta.x += 0.55
+    delta.addScaledVector(side, 0.64 * crouch)
     delta.y = dist * Math.sin(pitch) + 0.37
     let max = 1
     for (const b of near.concat(solids)) max = Math.min(max, cast(target, delta, b, 0.14))
@@ -534,11 +672,16 @@ export function gameplay(world, hero, fx) {
     let fraction = 1
     for (const b of near) fraction = Math.min(fraction, cast(target, back, b, 0.12))
     if (fraction < 1) camera.position.copy(target).addScaledVector(back, Math.max(0.05, fraction - 0.02))
-    camera.fov = damp(camera.fov, justStarted ? 56 : 59 + factor * 15, 4, dt)
+    camera.fov = damp(
+      camera.fov,
+      justStarted ? 56 : 59 + factor * 15 + 8 * (pull > 0 ? 1 : 0) + Math.max(0, perfect) * 9,
+      4,
+      dt,
+    )
     camera.updateProjectionMatrix()
-    if (justStarted) target.x += 0.51
+
     camera.lookAt(target.addScaledVector(fwd, 0.94))
-    camY = damp(camY, anchor ? hand * 0.034 : 0, 5, dt)
+    camY = damp(camY, (anchor ? hand * 0.046 : 0) - bank * flight * 0.066, 5, dt)
     camera.rotateZ(camY)
   }
   reset()
@@ -548,8 +691,29 @@ export function gameplay(world, hero, fx) {
     p,
     v,
     reset,
+    street() {
+      reset()
+      justStarted = false
+      crouch = 0
+      p.set(10.4, 1.215, 34)
+      pitch = 0.096
+      updateCamera(0.01, true)
+    },
     get state() {
-      return { ground, wall: !!wall, swing: !!anchor, rope, anchor, justStarted, age }
+      return {
+        ground,
+        feedback: notice > 0 ? feedback : '',
+        pull,
+        refresh,
+        perfect,
+        flip,
+        wall: !!wall,
+        swing: !!anchor,
+        rope,
+        anchor,
+        justStarted,
+        age,
+      }
     },
     tick(dt) {
       yaw += input.mx * 0.003 * input.sensitivity

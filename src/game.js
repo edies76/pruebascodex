@@ -1,3 +1,4 @@
+const mobile = matchMedia('(pointer:coarse)').matches
 import * as T from 'three'
 import { createHero, V } from './hero.js'
 const $ = (s) => document.querySelector(s),
@@ -68,7 +69,6 @@ let sound = true,
   lock = false,
   hintClock = 0,
   firstWeb = false
-const mobile = matchMedia('(pointer:coarse)').matches
 function startSound() {
   if (ctx) {
     ctx.resume()
@@ -98,6 +98,8 @@ function fx(id) {
   if (!sound || !ctx) return
   const now = ctx.currentTime
   const [freq, end, dur, gain, type] = {
+    zip: [250, 1530, 0.18, 0.16, 'triangle'],
+    perfect: [450, 930, 0.25, 0.08, 'sine'],
     web: [1380, 157, 0.195, 0.15, 'triangle'],
     off: [410, 86, 0.21, 0.089, 'sine'],
     wall: [168, 60, 0.14, 0.11, 'triangle'],
@@ -122,7 +124,7 @@ function resize() {
   const a = innerWidth / innerHeight,
     h = 1.59
   const scale = playing
-    ? [software ? Math.min(0.73, Math.sqrt(288000 / (innerWidth * innerHeight))) : 0.74, 1, 1.48][
+    ? [software ? Math.min(0.73, Math.sqrt(249000 / (innerWidth * innerHeight))) : 0.74, 1, 1.48][
         quality
       ]
     : 1.65
@@ -159,7 +161,7 @@ function preferences() {
   renderer.shadowMap.enabled = quality !== 0
   renderer.shadowMap.type = T.PCFShadowMap
   if (world) {
-    world.details.visible = quality !== 0
+    world.quality(quality)
     world.light.castShadow = quality !== 0
   }
   if (game) {
@@ -221,16 +223,19 @@ function dialog(id) {
   if (id === 'help') {
     if (mobile)
       note(
-        'Desplázate con la palanca izquierda y arrastra el lado derecho para mirar. Mantén Red para balancearte. Toca Saltar en el aire para girar.',
+        'Desplázate con la palanca izquierda y arrastra el lado derecho para mirar. Mantén Red para balancearte. Toca Tirón para acercarte a una fachada o Saltar en el aire para girar.',
       )
     row('Desplazarse', 'W A S D')
     row('Correr', 'Mayús')
     row('Cámara', 'Ratón / Flechas')
     row('Balancearse', 'Mantén clic izq. o Espacio')
+    row('Impulso hacia una fachada', 'Q')
     row('Saltar / Giro aéreo', 'F / Clic derecho')
+    row('Giro lateral / Mortal atrás', 'A, D o S + F')
     row('Trepar al tocar un muro', 'W / S · A / D')
     row('Caer en picado', 'C')
     row('Contrarreloj de la avenida', 'T')
+    row('Bajar a la calle', 'G')
     row('Volver al mirador', 'R')
     row('Pausa', 'Esc / P')
     note(
@@ -265,6 +270,11 @@ function dialog(id) {
       if (start) trial.start()
       resume()
     })
+    row('Bajar a la calle', 'G', () => {
+      respawn()
+      game.street()
+      resume()
+    })
     row('Volver al mirador', 'R', () => {
       respawn()
       resume()
@@ -290,7 +300,7 @@ $('#screen').onclick = (e) => {
 }
 function clear() {
   if (!game) return
-  Object.assign(game.input, { keys: {}, mx: 0, my: 0, x: 0, z: 0, jump: false, hold: false })
+  Object.assign(game.input, { keys: {}, mx: 0, my: 0, x: 0, z: 0, jump: false, zip: false, hold: false })
   $('#stick b').style.transform = ''
 }
 function pointer() {
@@ -345,10 +355,11 @@ $('#start').onclick = () => {
   pointer()
   $('#loading').hidden = false
   requestAnimationFrame(() =>
-    requestAnimationFrame(() => {
+    requestAnimationFrame(async () => {
       try {
         if (!world) {
-          world = createWorld()
+          world = createWorld(software)
+          await world.ready
           game = gameplay(world, hero, fx)
           trial = sprint(game, fx)
         } else {
@@ -409,6 +420,11 @@ addEventListener('keydown', (e) => {
     pause()
     return
   }
+  if (c === 'KeyG') {
+    respawn()
+    game.street()
+    return
+  }
   if (c === 'KeyR') {
     respawn()
     return
@@ -419,6 +435,7 @@ addEventListener('keydown', (e) => {
     if (start) trial.start()
     return
   }
+  if (c === 'KeyQ' && !e.repeat) game.input.zip = true
   if (c === 'KeyF' && !e.repeat) game.input.jump = true
   game.input.keys[c] = true
 })
@@ -476,6 +493,7 @@ $('#stick').onpointerdown = (e) => {
   stick = e.pointerId
   $('#stick').setPointerCapture(stick)
 }
+$('#zip').onpointerdown = () => (game.input.zip = true)
 $('#jump').onpointerdown = () => (game.input.jump = true)
 $('#swing').onpointerdown = () => (game.input.hold = true)
 $('#swing').onpointerup = $('#swing').onpointercancel = () => (game.input.hold = false)
@@ -513,7 +531,7 @@ function animate(ms) {
     (disk.x + 1) * 50 +
     '% ' +
     (1 - disk.y) * 50 +
-    '%,#ffca7687,#fc912e24 36%,transparent 72%)'
+    '%,#ffbb5d5c,#fc912e15 36%,transparent 72%)'
   const speed = game.v.length(),
     s = game.state
   if (wind) wind.gain.setTargetAtTime(0.028 + 0.46 * Math.min(speed / 58, 1) ** 2, ctx.currentTime, 0.17)
@@ -521,13 +539,16 @@ function animate(ms) {
   $('#speed span').style.width = clampSpeed(speed) + 'px'
   let tip = ''
   trial.update(dt)
+  $('#feedback').textContent = s.feedback
+  $('#zip').style.opacity = s.refresh > 0 ? 0.42 : 1
   if (trial.active) tip = s.justStarted ? 'Cruza los seis puntos dorados a cualquier altura' : ''
   else if (s.justStarted)
     tip = mobile ? 'Mantén Red para lanzarte' : 'Mantén ESPACIO o clic izquierdo para balancearte'
   else {
     hintClock += dt
-    if (s.swing) firstWeb = true
-    if (s.wall) tip = mobile ? 'Mueve la palanca para trepar' : 'W / S  Trepar　·　F  Saltar'
+    if (s.swing && !s.pull) firstWeb = true
+    if (s.pull > 0) tip = ''
+    else if (s.wall) tip = mobile ? 'Mueve la palanca para trepar' : 'W / S  Trepar　·　F  Saltar'
     else if (hintClock < 4.7 && firstWeb) tip = 'Suelta la red al subir para ganar altura'
     else if (!firstWeb && hintClock < 7)
       tip = mobile ? 'Mantén Red' : 'Mantén ESPACIO para lanzar la red'

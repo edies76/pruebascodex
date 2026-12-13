@@ -1,3 +1,7 @@
+import { canopy } from './foliage.js'
+import { citizens } from './people.js'
+import { dressCity } from './architecture.js'
+import { loadedMaps, fastFacade, surfaceMaps, skyGLSL, facadeGLSL, streetGLSL } from './materials.js'
 import * as T from 'three'
 import { V } from './hero.js'
 let seed = 22787
@@ -27,22 +31,17 @@ function makeSky(scene) {
     new T.ShaderMaterial({
       side: T.BackSide,
       depthWrite: false,
-      uniforms: { sun: { value: sun }, time: { value: 0 } },
+      uniforms: { ...surfaceMaps(), sun: { value: sun }, time: { value: 0 } },
       vertexShader: `varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
       fragmentShader:
-        noise +
+        skyGLSL +
         `
    varying vec3 v;uniform vec3 sun;uniform float time;
    void main(){
     vec3 d=normalize(v);float a=max(0.,dot(d,sun));
-    float y=max(d.y,0.);
-    vec3 sky=mix(vec3(.95,.42,.198),vec3(.10,.26,.53),smoothstep(.0,.43,y));
-    sky=mix(sky,vec3(.05,.16,.37),smoothstep(.55,1.,y));
-    vec2 uv=d.xz/(y+.1)*2.1+time*.003;
-    float f=cloud(uv+cloud(uv*.75)*1.4)+noise(uv*29.)*.034;
-    sky=mix(sky,mix(vec3(1.,.85,.72),vec3(.45,.456,.57),smoothstep(.59,.8,f)),smoothstep(.505,.635,f)*smoothstep(.0,.23,y));
-    sky+=vec3(.32,.105,.02)*pow(a,6.)+vec3(.76,.245,.045)*pow(a,85.)+vec3(1.,.66,.15)*pow(a,1200.);
-    sky=mix(sky,vec3(1.),smoothstep(.99958,.99968,a));
+    vec3 sky=daylight(d)*vec3(.89,.86,.85);
+    sky+=vec3(.53,.135,.031)*pow(a,90.)+vec3(.55,.38,.12)*pow(a,1100.);
+    sky=mix(sky,vec3(1.,1.,.93),smoothstep(.99969,.99972,a));
     gl_FragColor=vec4(sky,1.);
     #include <colorspace_fragment>
    }`,
@@ -56,6 +55,7 @@ function makeSky(scene) {
 function wallMaterial() {
   const m = new T.MeshLambertMaterial()
   m.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, surfaceMaps())
     shader.vertexShader =
       'varying vec3 wp,wn,sz,lp; varying float style; attribute float design;\n' +
       shader.vertexShader.replace(
@@ -68,6 +68,7 @@ function wallMaterial() {
       )
     shader.fragmentShader =
       noise +
+      facadeGLSL +
       'varying vec3 wp,wn,sz,lp; varying float style;\n' +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
@@ -98,20 +99,20 @@ function wallMaterial() {
    float brick=step(style,.1);
    vec2 br=wp.xy+vec2(wp.z,0.);
    br*=vec2(2.,6.);br.x+=.5*mod(floor(br.y),2.);
-   vec3 frame=outgoingLight;
+   vec3 frame=detailStone(vec2(wp.x+wp.z,wp.y),outgoingLight,brick,wn,D);
    frame*=1.+brick*(.18*hash(floor(br))-.18*step(.94,fract(br.y)));
    frame*=.72+.28*smoothstep(.0,.075,abs(d.x));
    frame*=.52+.48*smoothstep(.0,.085,abs(d.y)+deco*.12);
-   frame+=.055*step(.93,loc.y)*(1.-glass);
+   frame+=.055*step(.948,loc.y)*(1.-glass);
    frame*=1.-.35*step(abs(loc.x-.5),.24)*deco;
    float band=step(.44,style)*step(style,1.56)*step(.391,dist.x);
-   vec3 glassCol=mix(vec3(.017,.029,.061),vec3(.21,.405,.65),smoothstep(-.08,.5,R.y+.04*rnd));
-   float sunGlow=pow(max(dot(L,R),0.),11.);
-   glassCol+=vec3(.89,.38,.16)*(1.23*sunGlow+.12)*smoothstep(-.1,.19,R.y+.05*rnd);
-   float blocks=hash(vec2(floor(atan(R.x,R.z)*48.),floor(sz.x)));
-   float tower=1.-smoothstep(0.,.025,R.y-.28*blocks+.12);
-   glassCol=mix(glassCol,vec3(.031,.051,.092)*(.45+blocks),tower*.83);
-   glassCol*=.35+.57*rnd+.28*glass;
+   float ripple=(rnd-.5)*.009;
+   vec3 reflection=skyline(wp,wn,normalize(R+vec3(ripple,.002*loc.y,-ripple)),rnd);
+   float fres=pow(1.-abs(dot(wn,D)),3.);
+   vec3 glassCol=reflection*(vec3(.42,.59,.8)+vec3(.32,.24,.08)*glass)*(.49+.61*fres);
+   glassCol*=.67+.38*rnd;
+   glassCol+=vec3(.9,.49,.23)*pow(max(dot(L,R),0.),29.)*.55;
+   float tower=1.-smoothstep(.0,.3,R.y);
    float interior=step(.15,hash(id+114.))*step(.63,loc.y)*step(loc.y,.679);
    glassCol+=vec3(.17,.144,.118)*interior*(1.-tower*.65);
    glassCol*=1.-.34*step(.054,loc.x)*step(loc.x,.095);
@@ -119,14 +120,14 @@ function wallMaterial() {
    glassCol*=.68+.32*smoothstep(.0,.45,loc.x);
    float shade=step(.85,hash(id+113.))*step(1.-loc.y,rnd);
    glassCol+=vec3(.095,.076,.071)*shade;
-   if(rnd>.916)glassCol=mix(glassCol,vec3(1.,.54,.19)*(.3+.6*hash(id+26.)),.8);
+   if(rnd>.947)glassCol=mix(glassCol,vec3(1.,.54,.19)*(.3+.6*hash(id+26.)),.8);
    glassCol*=.59+.41*smoothstep(.0,.072,min(d.x,d.y));
    float mull=(1.-smoothstep(.009,.01+fw.x,abs(loc.x-.5)))*(1.-glass);
    glassCol*=1.-.84*mull;
    glassCol*=1.-.55*(1.-smoothstep(.012,.015+fw.y,abs(loc.y-.65)))*(1.-glass);
    glassCol*=.85+.15*sin(28.*loc.y)*step(.68,rnd);
    outgoingLight=mix(frame,glassCol,win);
-   outgoingLight+=vec3(.9,.51,.27)*pow(max(dot(L,D),0.),25.)*.14*smoothstep(-.3,.2,D.y);
+   outgoingLight+=vec3(.9,.51,.27)*pow(max(dot(L,D),0.),28.)*.08*smoothstep(-.3,.2,D.y);
    outgoingLight+=vec3(.075,.041,.016)*smoothstep(.0,.08,loc.x)*step(loc.x,.115)*deco;
    outgoingLight*=.94+.12*hash(floor(wp.xy*12.+wp.z*12.));
    outgoingLight*=mix(.51,1.,smoothstep(.0,26.,wp.y));
@@ -136,6 +137,7 @@ function wallMaterial() {
    float rim=min((.5-abs(lp.x))*sz.x,(.5-abs(lp.z))*sz.z);
    outgoingLight=mix(outgoingLight,vec3(.091,.097,.124),.48)*(.88+.24*noise(uv*3.));
    outgoingLight*=.43+.57*smoothstep(.0,1.3,rim);
+   outgoingLight*=.48+texture2D(stoneMap,uv/4.).rgb*1.6;
    outgoingLight*=.78+.22*step(.013,min(fract(uv.x*.35),fract(uv.y*.35)));
   }
   #include <opaque_fragment>
@@ -145,20 +147,22 @@ function wallMaterial() {
   return m
 }
 function streetMat() {
-  const m = new T.MeshLambertMaterial({ color: 0x565564 })
+  const m = new T.MeshLambertMaterial({ color: 0x494f58 })
   m.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, surfaceMaps())
     s.vertexShader =
       'varying vec3 wp;\n' +
       s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n wp=position;')
     s.fragmentShader =
       noise +
+      streetGLSL +
       'varying vec3 wp;\n' +
       s.fragmentShader.replace(
         '#include <opaque_fragment>',
         `
    vec2 a=abs(mod(wp.xz+vec2(40.,48.),vec2(80.,96.))-vec2(40.,48.));
    float u=min(a.x,a.y),v=max(a.x,a.y);
-   outgoingLight*=.77+noise(wp.xz*55.)*.29+noise(wp.xz*.45)*.21;
+   outgoingLight=asphalt(wp,outgoingLight,u);
    outgoingLight+=.026*noise(wp.xz*.36)*smoothstep(.45,.94,normalize(cameraPosition-wp).z);
    if(u<7.6){
     if(v>12.){
@@ -192,14 +196,15 @@ function batch(scene, arr, material, geometry = box, cast = true) {
   scene.add(mesh)
   return mesh
 }
-export function createWorld() {
+export function createWorld(software = false) {
   seed = 22787
+  if (software) for (const x of Object.values(surfaceMaps())) x.value.anisotropy = 1
   const scene = new T.Scene(),
     sky = makeSky(scene)
   scene.background = new T.Color(0xffd6b3)
-  scene.fog = new T.FogExp2(0xe7ad91, 0.00203)
-  const hemi = new T.HemisphereLight(0xfff5ff, 0x6579a4, 1.39),
-    light = new T.DirectionalLight(0xffb45f, 4.14)
+  scene.fog = new T.FogExp2(0xbabfcb, 0.00165)
+  const hemi = new T.HemisphereLight(0xd6e8ff, 0x758198, 1.32),
+    light = new T.DirectionalLight(0xffc995, 4.2)
   scene.add(hemi, light, light.target)
   light.castShadow = true
   light.shadow.mapSize.set(2048, 2048)
@@ -251,9 +256,9 @@ export function createWorld() {
         x + rand() * 2 - 1,
         h * (0.55 + rand() * 0.31),
         z + rand() * 2 - 1,
-        h * 0.29,
+        h * 0.26,
         h * (0.26 + rand() * 0.14),
-        h * 0.29,
+        h * 0.26,
         hue,
         rand() * 6,
       ])
@@ -521,19 +526,62 @@ export function createWorld() {
   }
   tower(0, 63, 32, 12, 72, 5, 3, 0x35485a)
   for (let k of [-1, 1]) add(k * 15, 37, 63, 2, 74, 10, 0x817971)
+  dressCity(buildings, add, detail, lit, greens, solid)
+  // River skyline, including a distant spire in the principal avenue.
+  for (let j = 0; j < 28; j++) {
+    const x = 42 * (j - 14)
+    tower(x, -689 - (j % 3) * 27, 38, 36, 0, 69 + ((j * 57) % 100), 2, 0x72788c, true)
+  }
+  for (let k = 0; k < 6; k++)
+    tower(1, -657, 60 - k * 10, 57 - k * 9, k ? 164 + (k - 1) * 15 : 0, k ? 15 : 164, 1, 0x918b85, true)
+  tower(1, -657, 3, 3, 239, 38, 1, 0x836552, true)
+  for (const b of buildings) {
+    if (b.base !== 0 || b.y > 78 || Math.floor(b.x * b.z) % 3 === 0) continue
+    for (let j = 0; j < 4; j++) {
+      const x = b.x - b.w * 0.34 + j * b.w * 0.225
+      add(x, b.y + 0.36, b.z1 - 2, b.w * 0.213, 0.7, 1.77, 0x786f67)
+      wood.push([x, b.y + 1.49, b.z1 - 2, 0.117, 2.34, 0.117, 0x68463d])
+      crowns.push([x, b.y + 2.91, b.z1 - 2, 1.69, 2.04, 1.72, 0x697e39, j * 1.37])
+    }
+  }
   const geo = box.clone()
   geo.setAttribute('design', new T.InstancedBufferAttribute(new Float32Array(styles), 1))
-  const walls = batch(scene, blocks, wallMaterial(), geo)
+  const fullFacade = wallMaterial(),
+    fast = fastFacade()
+  const walls = batch(scene, blocks, fullFacade, geo)
   const basic = new T.MeshLambertMaterial()
-  const structures = batch(scene, decor, basic)
+  const cladding = new T.MeshLambertMaterial()
+  cladding.onBeforeCompile = (shader) => {
+    Object.assign(shader.uniforms, surfaceMaps())
+    shader.vertexShader =
+      'varying vec3 vWorld;varying vec3 vAxis;\n' +
+      shader.vertexShader.replace(
+        '#include <begin_vertex>',
+        '#include <begin_vertex>\n vWorld=(instanceMatrix*vec4(position,1.)).xyz;vAxis=normal;',
+      )
+    shader.fragmentShader =
+      'uniform sampler2D stoneMap; varying vec3 vWorld; varying vec3 vAxis;\n' +
+      shader.fragmentShader.replace(
+        '#include <opaque_fragment>',
+        `
+    vec2 pos=vWorld.xz*abs(vAxis.y)+vWorld.xy*abs(vAxis.z)+vWorld.zy*abs(vAxis.x);
+    vec3 detail=texture2D(stoneMap,pos*.192).rgb;
+    outgoingLight*=.65+detail*1.15;
+    if(vAxis.y>.9&&vWorld.y<.5){
+      vec2 a=abs(mod(vWorld.xz+vec2(40.,48.),vec2(80.,96.))-vec2(40.,48.));
+      vec2 joint=abs(fract(pos*.63)-.5);
+      outgoingLight*=.59+.41*smoothstep(.004,.018,min(joint.x,joint.y));
+      outgoingLight*=mix(1.,.48,smoothstep(9.,14.,min(a.x,a.y)));
+    }
+    #include <opaque_fragment>
+   `,
+      )
+  }
+  const structures = batch(scene, decor, cladding)
   const details = batch(scene, fine, basic, box, false)
   const trunks = batch(scene, wood, basic, new T.CylinderGeometry(1, 1, 1, 10))
-  const leaves = batch(
-    scene,
-    crowns,
-    new T.MeshLambertMaterial({ flatShading: true }),
-    new T.IcosahedronGeometry(1, 0),
-  )
+  const tree = canopy()
+  const leaves = batch(scene, crowns, tree.material, tree.geometry, true)
   const windows = batch(scene, retail, new T.MeshPhongMaterial({ color: 0xffffff, shininess: 55 }))
   windows.material.onBeforeCompile = (s) => {
     s.vertexShader =
@@ -616,48 +664,85 @@ export function createWorld() {
     }
   }
   const lamps = batch(scene, lit, new T.MeshBasicMaterial(), box, false)
-  const motion = population(scene, basic)
+  const crowd = citizens(scene, software)
+  const motion = population(scene, basic, crowd, software)
   // Compact the visible instances before upload. Keep nearby off-screen shadow casters.
   const frustum = new T.Frustum(),
     vp = new T.Matrix4(),
     sphere = new T.Sphere()
   function group(mesh, data, range) {
     const attrib = mesh.geometry.attributes.design
-    let list = data.map((a, i) => ({ a, i, r: Math.hypot(a[3], a[4], a[5]) * 0.5, dist: 0 }))
+    const matrices = mesh.instanceMatrix.array.slice(),
+      colors = mesh.instanceColor.array.slice()
+    const clusters = new Map()
+    for (let i = 0; i < data.length; i++) {
+      const a = data[i],
+        x = Math.floor(a[0] / 64),
+        z = Math.floor(a[2] / 64),
+        y = Math.floor(a[1] / 64),
+        key = x * 4096 + z * 32 + y
+      if (!clusters.has(key))
+        clusters.set(key, {
+          center: new T.Vector3((x + 0.5) * 64, (y + 0.5) * 64, (z + 0.5) * 64),
+          items: [],
+          r: 0,
+        })
+      const cell = clusters.get(key),
+        r = Math.hypot(a[3], a[4], a[5]) * 0.5
+      cell.r = Math.max(cell.r, r + 56)
+      cell.items.push({ a, i, r, dist: 0 })
+    }
+    const visible = []
     mesh.frustumCulled = false
     return (p, economy) => {
-      const visible = []
-      for (const entry of list) {
-        let { a, r } = entry
-        let dx = a[0] - p.x,
-          dy = a[1] - p.y,
-          dz = a[2] - p.z
-        entry.dist = dx * dx + dy * dy + dz * dz
-        if (entry.dist > ((economy ? range * 0.74 : range) + r) ** 2) continue
-        sphere.center.set(a[0], a[1], a[2])
-        sphere.radius = r
-        if (
-          (economy || !mesh.castShadow || entry.dist > (95 + r) ** 2) &&
-          !frustum.intersectsSphere(sphere)
-        )
-          continue
-        visible.push(entry)
+      if (!mesh.visible) return
+      visible.length = 0
+      const draw = range * (economy && !attrib ? 0.58 : 1)
+      const shadows = !economy && mesh.castShadow
+      for (const cell of clusters.values()) {
+        const distance = cell.center.distanceToSquared(p)
+        if (distance > (draw + cell.r) ** 2) continue
+        sphere.center.copy(cell.center)
+        sphere.radius = cell.r
+        if ((!shadows || distance > (95 + cell.r) ** 2) && !frustum.intersectsSphere(sphere)) continue
+        for (const entry of cell.items) {
+          let { a, r } = entry
+          let dx = a[0] - p.x,
+            dy = a[1] - p.y,
+            dz = a[2] - p.z
+          entry.dist = dx * dx + dy * dy + dz * dz
+          if (entry.dist > (draw + r) ** 2) continue
+          sphere.center.set(a[0], a[1], a[2])
+          sphere.radius = r
+          if (
+            (economy || !mesh.castShadow || entry.dist > (95 + r) ** 2) &&
+            !frustum.intersectsSphere(sphere)
+          )
+            continue
+          visible.push(entry)
+        }
       }
       if (attrib) visible.sort((a, b) => a.dist - b.dist)
       for (let i = 0; i < visible.length; i++) {
         let e = visible[i]
-        setInstance(mesh, i, ...e.a)
+        for (let j = 0; j < 16; j++) mesh.instanceMatrix.array[i * 16 + j] = matrices[e.i * 16 + j]
+        for (let j = 0; j < 3; j++) mesh.instanceColor.array[i * 3 + j] = colors[e.i * 3 + j]
         if (attrib) attrib.setX(i, styles[e.i])
       }
       mesh.count = visible.length
-      if (attrib) attrib.needsUpdate = true
-      mesh.instanceMatrix.needsUpdate = mesh.instanceColor.needsUpdate = true
+      if (mesh.count)
+        for (const buffer of [mesh.instanceMatrix, mesh.instanceColor, attrib]) {
+          if (!buffer) continue
+          buffer.clearUpdateRanges()
+          buffer.addUpdateRange(0, mesh.count * buffer.itemSize)
+          buffer.needsUpdate = true
+        }
     }
   }
   const groups = [
     ...stores.map(([m, list]) => group(m, list, 79)),
     group(windows, retail, 247),
-    group(foliage, greens, 98),
+    group(foliage, greens, 161),
     group(shade, ambient, 60),
     group(walls, blocks, 925),
     group(structures, decor, 216),
@@ -672,6 +757,12 @@ export function createWorld() {
   water.renderOrder = 2
   return {
     scene,
+    ready: Promise.all([crowd.ready, loadedMaps()]),
+    quality(q) {
+      walls.material = q === 0 ? fast : fullFacade
+      structures.material = q === 0 ? basic : cladding
+      details.visible = q !== 0
+    },
     light,
     buildings,
     indoors,
@@ -689,7 +780,7 @@ export function createWorld() {
     },
   }
 }
-function population(scene, material) {
+function population(scene, material, crowd, software) {
   const vehicles = [],
     walkers = []
   for (let i = 0; i < 320; i++)
@@ -703,11 +794,25 @@ function population(scene, material) {
     })
   for (let i = 0; i < 960; i++)
     walkers.push({
+      kind: i % 5,
+      running: i % 7 === 2,
+      idle: i % 8 === 1,
       x: (Math.floor(rand() * 10) - 5) * 80 + choose([-1, 1]) * (9.2 + rand() * 2.7),
-      z: Math.floor(rand() * 10 - 5) * 96 + 48,
+      home: Math.floor(rand() * 10 - 5) * 96 + 48,
       v: 0.033 + rand() * 0.027,
       offset: rand() * 2,
       c: choose([0xc62e45, 0x6e98af, 0x262833, 0x343b49, 0x695d73, 0x978056]),
+    })
+  for (let i = 0; i < 10; i++)
+    walkers.push({
+      x: (i % 2 ? 1 : -1) * (9.4 + (i % 3)),
+      home: 48,
+      kind: i % 5,
+      running: i % 4 === 0,
+      idle: i === 2 || i === 3,
+      v: 0.021,
+      offset: 0.06 + i * 0.094,
+      c: 0x35426c,
     })
   function pool(n, mat) {
     const m = new T.InstancedMesh(box, mat, n)
@@ -736,7 +841,8 @@ function population(scene, material) {
         b = a.axis * (a.z ? 80 : 96) + (a.z ? -1 : 1) * a.lane * 2.58
       const x = a.z ? b : u,
         z = a.z ? u : b
-      if (Math.abs(x - p.x) > 191 || Math.abs(z - p.z) > 191) continue
+      if (Math.abs(x - p.x) > (software ? 125 : 185) || Math.abs(z - p.z) > (software ? 125 : 185))
+        continue
       const car = (dx, y, dz, w, h, d, c, m = cars) =>
         setInstance(
           m,
@@ -750,6 +856,10 @@ function population(scene, material) {
           c,
         )
       car(0, 0.6, 0, 1.91, 0.67, 4.34, a.c)
+      if ((x - p.x) ** 2 + (z - p.z) ** 2 + p.y ** 2 > (software ? 37 : 75) ** 2) {
+        car(0, 1.21, 0, 1.66, 0.56, 2.6, 0x2e3746)
+        continue
+      }
       car(0, 1.12, 0, 1.66, 0.57, 2.67, 0x213347)
       car(0, 1.43, 0, 1.65, 0.13, 2.48, a.c)
       if (a.c === 0xfcb321) car(0, 1.62, 0, 0.74, 0.26, 0.34, 0xfff6cb, lights)
@@ -791,9 +901,22 @@ function population(scene, material) {
         car(s * 0.66, 0.72, -a.lane * 2.19, 0.49, 0.21, 0.07, 0xe92524, lights)
       }
     }
+    const rows = []
     for (const a of walkers) {
-      let z = a.z + (Math.abs(((a.offset + t * a.v) % 2) - 1) - 0.5) * 70
-      if (Math.abs(a.x - p.x) > 137 || Math.abs(z - p.z) > 137) continue
+      if (Math.abs(a.x - p.x) > 126 || Math.abs(a.home - p.z) > 166) continue
+      if (a.phase === undefined) a.phase = a.offset
+      const elapsed = Math.min(0.15, t - (a.previous ?? t))
+      a.previous = t
+      if (!a.idle && !(a.dist < 36)) a.phase += elapsed * (a.running ? 0.059 : 0.022)
+      a.z = a.home + (Math.abs((a.phase % 2) - 1) - 0.5) * 70
+      a.heading = a.idle ? (a.x > 0 ? -1.57 : 1.57) : a.phase % 2 < 1 ? Math.PI : 0
+      a.dist = (a.x - p.x) ** 2 + (a.z - p.z) ** 2 + (p.y - 1.18) ** 2
+      if (a.dist < 131 ** 2) rows.push(a)
+    }
+    const selected = crowd.update(rows, p, t)
+    for (const a of rows) {
+      if (selected.has(a)) continue
+      const z = a.z
       let k = Math.sin(t * 8 + a.offset * 16)
       setInstance(people, j++, a.x, 1.39, z, 0.45, 0.68, 0.31, a.c)
       setInstance(people, j++, a.x, 1.89 + 0.03 * k, z, 0.26, 0.32, 0.26, 0xa87754)

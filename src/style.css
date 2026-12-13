@@ -564,3 +564,27 @@ body:not(.playing) #glow {
     font-size: 11px;
   }
 }
+#feedback {
+  position: absolute;
+  bottom: 12%;
+  left: 4%;
+  font: italic 21px menu;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #ffdc91;
+  text-shadow: 0 2px 4px #041327;
+}
+#touch #zip {
+  right: calc(6% + 95px);
+  bottom: 5%;
+  font-size: 16px;
+  width: 54px;
+  height: 54px;
+}
+@media (pointer: coarse) {
+  #feedback {
+    bottom: auto;
+    top: 12%;
+    font-size: 15px;
+  }
+}
