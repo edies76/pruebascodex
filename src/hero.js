@@ -13,13 +13,30 @@ function cloth(kind) {
     vertexShader: `
  varying vec3 n,p,q; varying vec2 tex;
  #include <common>
- #include <skinning_pars_vertex>
+ #ifdef USE_SKINNING
+ uniform vec4 jointQ[16],jointD[16];
+ vec3 rotateVector(vec4 r,vec3 v){
+  return v+2.*cross(r.xyz,cross(r.xyz,v)+r.w*v);
+ }
+ #endif
  void main(){
-  #include <beginnormal_vertex>
-  #include <skinbase_vertex>
-  #include <skinnormal_vertex>
-  #include <begin_vertex>
-  #include <skinning_vertex>
+  vec3 objectNormal=normal,transformed=position;
+  #ifdef USE_SKINNING
+   // Hemisphere correction relative to the strongest joint avoids cancelling
+   // opposite representations of the same rotation when an arm passes overhead.
+   vec4 ref=jointQ[int(skinIndex.x)];
+   vec4 rot=ref*skinWeight.x,dual=jointD[int(skinIndex.x)]*skinWeight.x;
+   for(int i=1;i<4;i++){
+    int j=int(skinIndex[i]);
+    float w=skinWeight[i]*(dot(ref,jointQ[j])<0.?-1.:1.);
+    rot+=jointQ[j]*w;dual+=jointD[j]*w;
+   }
+   float invLen=inversesqrt(max(1.e-8,dot(rot,rot)));
+   rot*=invLen;dual*=invLen;
+   vec3 translation=2.*(rot.w*dual.xyz-dual.w*rot.xyz+cross(rot.xyz,dual.xyz));
+   transformed=rotateVector(rot,position)+translation;
+   objectNormal=rotateVector(rot,normal);
+  #endif
   p=(modelMatrix*vec4(transformed,1.)).xyz;
   n=mat3(modelMatrix)*objectNormal; tex=uv; q=position;
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
@@ -240,7 +257,6 @@ export function createHero() {
     body.rotation.set(tilt, twist, roll, 'YXZ')
     head.rotation.set(look[0], look[1], look[2] || 0, 'YXZ')
     pelvis.rotation.y = twist * 0.44
-    let grip = 0
     for (const l of limbs) {
       const { s, arm, fore, thigh, shin, palm, boot } = l
       const shoulder = V(0.206 * s, 0.444, 0).applyQuaternion(body.quaternion),
@@ -251,14 +267,14 @@ export function createHero() {
       arm.position.copy(shoulder)
       thigh.position.copy(hip)
       fore.quaternion.setFromUnitVectors(up, wrist.clone().sub(elbow).normalize())
-      grip = curl
+      l.grip = curl
       boot.position.copy(ankle)
       boot.rotation.set(...foot)
       palm.position.copy(wrist)
       if (hand) palm.rotation.set(...hand)
       else palm.quaternion.copy(fore.quaternion)
     }
-    updateSkin(body, pelvis, limbs, grip)
+    updateSkin(body, pelvis, limbs)
   }
   function portrait(t) {
     pose(

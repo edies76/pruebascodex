@@ -588,3 +588,263 @@ body:not(.playing) #glow {
     font-size: 15px;
   }
 }
+#speed {
+  bottom: 7.5%;
+  min-width: 135px;
+  font: italic 13px menu;
+  color: #e3eeff;
+  text-shadow: 0 2px 4px #030c1e;
+}
+#speed strong {
+  font: italic 44px anton;
+  letter-spacing: 0.02em;
+  margin-right: 0.13em;
+  color: white;
+}
+#status,
+#launch,
+#range {
+  font: italic 16px menu;
+  letter-spacing: 0.115em;
+  text-transform: uppercase;
+}
+#status {
+  height: 17px;
+  color: #f5f8ff;
+}
+#speed .gauge,
+.gauge {
+  height: 4px;
+  transform: skewX(-28deg);
+  margin: 4px 0;
+  background: #061c31a9;
+  box-shadow: 0 1px 7px #06152960;
+}
+#speed .gauge span,
+.gauge span,
+#tension {
+  display: block;
+  height: 100%;
+  transform-origin: left;
+  background: linear-gradient(90deg, #e80937, #ff5f62);
+  box-shadow: 0 0 6px #f3285766;
+}
+#tape {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  position: absolute;
+  top: 108%;
+  width: 100%;
+  font: 15px menu;
+  letter-spacing: 0.06em;
+}
+#tape b {
+  font-weight: 400;
+}
+#tape div {
+  background: #072036a6;
+  flex: 1;
+  height: 3px;
+}
+#tension {
+  background: #91f8ff;
+  box-shadow: 0 0 6px #69f4ff;
+}
+#feedback {
+  bottom: calc(7.5% + 90px);
+}
+#sight,
+#charge,
+#guide {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+#sight {
+  width: 45px;
+  height: 45px;
+  filter: drop-shadow(0 1px 3px #020919e6);
+}
+#sight svg {
+  width: 100%;
+  height: 100%;
+  stroke-width: 2;
+  transition: transform 0.14s;
+}
+#sight[data-hit='high'] {
+  color: #81f9ff;
+}
+#sight[data-hit='low'] {
+  color: #ffd38b;
+}
+#sight[data-hit='none'] svg {
+  transform: scale(0.68);
+  opacity: 0.8;
+}
+#range {
+  position: absolute;
+  top: 112%;
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: pre;
+  font-size: 14px;
+  letter-spacing: 0.08em;
+}
+#range:not(:empty) {
+  background: #06132cc7;
+  padding: 5px 10px;
+  clip-path: polygon(6px 0, 100% 0, calc(100% - 6px) 100%, 0 100%);
+}
+#charge {
+  top: 69%;
+  width: 165px;
+  text-shadow: 0 1px 4px #060e18;
+}
+#charge .gauge {
+  height: 6px;
+}
+#fill {
+  background: linear-gradient(90deg, #4fefff, #fff);
+  box-shadow: 0 0 9px #55f4ff;
+}
+#guide {
+  background: #0b1734aa;
+  border: 1px solid #91faff;
+  color: white;
+  font: 16px menu;
+  padding: 4px 7px;
+  box-shadow: 0 0 8px #5feeff77;
+}
+#guide:after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 105%;
+  height: 8px;
+  width: 1px;
+  background: #91faff;
+}
+#tip {
+  border: 0;
+  clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0% 100%);
+  background: linear-gradient(100deg, #0c182aea, #0c1d35cc);
+  padding: 10px 22px;
+  font: 16px text;
+  letter-spacing: 0.012em;
+}
+kbd {
+  display: inline-block;
+  background: #e7f1fa;
+  color: #0c1932;
+  padding: 2px 6px;
+  border-radius: 3px;
+  font: 14px menu;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  box-shadow: 0 2px 0 #8697a8;
+  margin: 0 3px;
+  text-shadow: none;
+}
+@media (pointer: coarse) {
+  #touch #context,
+  #touch #trick,
+  #touch #aim {
+    width: 51px;
+    height: 51px;
+    font-size: 15px;
+    background: #081f38bb;
+  }
+  #touch #context {
+    right: calc(6% + 153px);
+    bottom: calc(7% + 37px);
+  }
+  #touch #trick {
+    bottom: calc(7% + 81px);
+  }
+  #touch #aim {
+    right: calc(6% + 150px);
+    bottom: calc(7% + 100px);
+  }
+  #touch #swing {
+    right: calc(6% + 62px);
+  }
+  #touch #zip {
+    bottom: 5%;
+    right: calc(6% + 84px);
+  }
+  #feedback {
+    bottom: auto;
+    top: calc(4% + 86px);
+  }
+  #tip {
+    font-size: 13px;
+    padding: 6px 15px;
+    top: 5%;
+    max-width: 48%;
+  }
+  #speed {
+    min-width: 80px;
+    bottom: auto;
+  }
+  #speed strong {
+    font-size: 24px;
+  }
+  #status {
+    font-size: 12px;
+  }
+  #timer {
+    top: 4%;
+  }
+}
+@media (max-width: 540px) {
+  #tip {
+    font-size: 13px;
+    top: 16%;
+    bottom: auto;
+    max-width: 74%;
+    width: max-content;
+  }
+  #touch #context {
+    right: calc(6% + 75px);
+    bottom: calc(8% + 150px);
+  }
+  #touch #aim {
+    right: 6%;
+    bottom: calc(8% + 141px);
+  }
+  #stick {
+    transform: scale(0.82);
+    transform-origin: left bottom;
+  }
+}
+#speed.timed #status {
+  color: #85fffa;
+}
+#sight.manual {
+  width: 21px;
+  height: 21px;
+}
+#touch #aim.on {
+  background: #1f879be6;
+}
+#charge {
+  top: 76%;
+}
+@media (pointer: coarse) {
+  #touch #dive {
+    bottom: calc(8% + 125px);
+    left: calc(7% + 26px);
+    font-size: 16px;
+    width: 53px;
+    height: 53px;
+  }
+}
+@media (pointer: coarse) and (max-width: 540px) {
+  #touch #dive {
+    bottom: calc(8% + 107px);
+    left: calc(7% + 16px);
+  }
+}

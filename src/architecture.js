@@ -96,6 +96,7 @@ export function dressCity(buildings, add, detail, lit, greens, solid) {
           }
         }
       }
+      solid(x, z, 0.68, 0.68, y + 27.5, y + 50.5)
       add(x, y + 39, z, 0.68, 23, 0.68, bronze)
       glow(x, y + 50.5, z, 0.76, 0.7, 0.76, 0xff5138)
     }

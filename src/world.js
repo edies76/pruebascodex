@@ -246,9 +246,22 @@ export function createWorld(software = false) {
     steel = [0x334156, 0x50627a, 0x607787, 0x414754]
   const add = (x, y, z, w, h, d, c, r = 0) => decor.push([x, y, z, w, h, d, c, r])
   const detail = (...args) => fine.push(args)
-  const solid = (x, z, w, d, base, y) =>
-    obstacles.push({ x, z, w, d, base, y, x0: x - w / 2, x1: x + w / 2, z0: z - d / 2, z1: z + d / 2 })
+  const solid = (x, z, w, d, base, y, kind = 'solid') =>
+    obstacles.push({
+      x,
+      z,
+      w,
+      d,
+      base,
+      y,
+      kind,
+      x0: x - w / 2,
+      x1: x + w / 2,
+      z0: z - d / 2,
+      z1: z + d / 2,
+    })
   const shrub = (x, z, h) => {
+    solid(x, z, 0.25, 0.25, 0, h * 0.68, 'tree')
     wood.push([x, h * 0.34, z, 0.25, h * 0.68, 0.25, 0x524336])
     const hue = choose([0x548444, 0x69883c, 0x465f30, 0x9a9d3b, 0xae6d2a])
     for (let k = 0; k < 4; k++)
@@ -363,6 +376,7 @@ export function createWorld(software = false) {
       for (let side of [-1, 1]) {
         let px = x + s * w * 0.335,
           pz = z + side * d * 0.38
+        solid(px, pz, 1.68, 1.68, 0, 1.09)
         add(px, 0.65, pz, 1.68, 0.74, 1.68, 0xdfc69e)
         add(px, 1.03, pz, 1.6, 0.11, 1.6, 0x362d32)
         for (let i = 0; i < 5; i++)
@@ -395,6 +409,7 @@ export function createWorld(software = false) {
     for (let k = -2; k <= 2; k++) {
       for (let s of [-1, 1]) {
         add(x + s * (w / 2 - 1), 3, z + k * (d / 5), 0.78, 5.6, 1, 0xb5a276)
+        solid(x + k * (w / 5), z + s * (d / 2 - 1), 1, 0.78, 0, 5.8)
         add(x + k * (w / 5), 3, z + s * (d / 2 - 1), 1, 5.6, 0.78, 0xb5a276)
         if (k !== 0) {
           const a = x + s * w * 0.28,
@@ -428,18 +443,30 @@ export function createWorld(software = false) {
           const a = x + s * 31,
             b = z + k * 31 + 4
           if (k === 0) {
-            detail(a, 1.1, b + 5, 1.1, 1.76, 0.79, 0x3c5455)
+            solid(a, b + 5, 1.12, 0.81, 0, 2.1)
+            solid(a, b + 8, 0.82, 0.91, 0, 2.49)
+            add(a, 1.1, b + 5, 1.1, 1.76, 0.79, 0x3c5455)
             detail(a, 2.02, b + 5, 1.19, 0.17, 0.97, 0x303c44)
-            detail(a, 1.25, b + 8, 0.79, 2.2, 0.89, 0x902c28)
+            add(a, 1.25, b + 8, 0.79, 2.2, 0.89, 0x902c28)
             detail(a, 2.4, b + 8, 0.93, 0.17, 1.01, 0xc04c36)
+          }
+          if (k === -1 && (i + j) % 2 === 0) {
+            const cx = a - s * 1.54,
+              cz = b + 6
+            solid(cx, cz, 2.34, 0.87, 0.2, 1.16, 'bench')
+            for (const side of [-1, 1]) add(cx + side * 0.91, 0.45, cz, 0.15, 0.5, 0.8, 0x293442)
+            for (let n = -2; n <= 2; n++) add(cx, 0.69, cz + 0.17 * n, 2.34, 0.14, 0.146, 0xa8643c)
+            for (let n = 0; n < 2; n++) add(cx, 0.88 + n * 0.19, cz - 0.38, 2.34, 0.16, 0.12, 0x884936)
           }
           if (k === -1) {
             detail(a, 4.72, b - 7, 0.37, 0.99, 0.48, 0x1f2225)
-            detail(a, 3.02, b - 7, 0.14, 6, 0.14, 0x3e4449)
+            solid(a, b - 7, 0.16, 0.16, 0.2, 6.02, 'pole')
+            add(a, 3.02, b - 7, 0.14, 6, 0.14, 0x3e4449)
             lit.push([a, 4.98, b - 6.74, 0.2, 0.2, 0.065, 0xff3a1f])
             detail(a, 3.75, b - 7, 0.18, 0.4, 1.9, 0x166545)
           }
-          detail(a, 3.23, b, 0.14, 6.48, 0.14, 0x353a40)
+          solid(a, b, 0.16, 0.16, 0.21, 6.53, 'pole')
+          add(a, 3.23, b, 0.14, 6.48, 0.14, 0x353a40)
           detail(a + s * 0.89, 6.47, b, 1.92, 0.12, 0.23, 0x414753)
           lit.push([a + s * 1.61, 6.4, b, 1, 0.12, 0.39, 0xffdd99])
         }
@@ -479,6 +506,7 @@ export function createWorld(software = false) {
               1,
               0xcaa766,
             )
+          solid(a, b, 0.72, 0.72, 152, 174)
           add(a, 163, b, 0.72, 22, 0.72, 0xd2a563)
           lit.push([a, 174, b, 0.95, 0.85, 0.95, 0xff6d33])
           continue
@@ -495,6 +523,7 @@ export function createWorld(software = false) {
               1,
               0xc2ad8b,
             )
+          solid(a, b, 0.94, 0.94, 168, 198)
           add(a, 183, b, 0.94, 30, 0.94, 0xb69263)
           lit.push([a, 198, b, 1.3, 1, 1.3, 0xff253d])
           continue
@@ -525,7 +554,11 @@ export function createWorld(software = false) {
     )
   }
   tower(0, 63, 32, 12, 72, 5, 3, 0x35485a)
-  for (let k of [-1, 1]) add(k * 15, 37, 63, 2, 74, 10, 0x817971)
+  for (let k of [-1, 1]) {
+    add(k * 15, 37, 63, 2, 74, 10, 0x817971)
+    solid(k * 15, 63, 2, 10, 0, 72)
+    solid(k * 7.3, 58.32, 5.2, 1.15, 77, 77.62)
+  }
   dressCity(buildings, add, detail, lit, greens, solid)
   // River skyline, including a distant spire in the principal avenue.
   for (let j = 0; j < 28; j++) {
@@ -665,7 +698,8 @@ export function createWorld(software = false) {
   }
   const lamps = batch(scene, lit, new T.MeshBasicMaterial(), box, false)
   const crowd = citizens(scene, software)
-  const motion = population(scene, basic, crowd, software)
+  const traffic = []
+  const motion = population(scene, basic, crowd, software, traffic)
   // Compact the visible instances before upload. Keep nearby off-screen shadow casters.
   const frustum = new T.Frustum(),
     vp = new T.Matrix4(),
@@ -767,6 +801,7 @@ export function createWorld(software = false) {
     buildings,
     indoors,
     obstacles,
+    traffic,
     details,
     update(cam, p, t) {
       cam.updateMatrixWorld()
@@ -780,7 +815,7 @@ export function createWorld(software = false) {
     },
   }
 }
-function population(scene, material, crowd, software) {
+function population(scene, material, crowd, software, traffic) {
   const vehicles = [],
     walkers = []
   for (let i = 0; i < 320; i++)
@@ -836,6 +871,7 @@ function population(scene, material, crowd, software) {
       j = 0,
       l = 0,
       tire = 0
+    traffic.length = 0
     for (const a of vehicles) {
       const u = (((a.offset + t * a.v) % 920) - 460) * a.lane,
         b = a.axis * (a.z ? 80 : 96) + (a.z ? -1 : 1) * a.lane * 2.58
@@ -843,6 +879,25 @@ function population(scene, material, crowd, software) {
         z = a.z ? u : b
       if (Math.abs(x - p.x) > (software ? 125 : 185) || Math.abs(z - p.z) > (software ? 125 : 185))
         continue
+      if (Math.abs(x - p.x) < 23 && Math.abs(z - p.z) < 23 && p.y < 12) {
+        const w = a.z ? 1.91 : 4.34,
+          d = a.z ? 4.34 : 1.91
+        traffic.push({
+          x,
+          z,
+          w,
+          d,
+          x0: x - w / 2,
+          x1: x + w / 2,
+          z0: z - d / 2,
+          z1: z + d / 2,
+          base: 0,
+          y: 1.5,
+          kind: 'car',
+          vx: a.z ? 0 : a.v * a.lane,
+          vz: a.z ? a.v * a.lane : 0,
+        })
+      }
       const car = (dx, y, dz, w, h, d, c, m = cars) =>
         setInstance(
           m,

@@ -10,7 +10,7 @@ export function sprint(game, fx) {
     result = 0,
     best = Infinity
   try {
-    best = Number(localStorage.getItem('horizonte.record')) || Infinity
+    best = Number(localStorage.getItem('horizonte.record.3')) || Infinity
   } catch {}
   function stop() {
     gate = -1
@@ -40,7 +40,7 @@ export function sprint(game, fx) {
         if (record) {
           best = elapsed
           try {
-            localStorage.setItem('horizonte.record', String(best))
+            localStorage.setItem('horizonte.record.3', String(best))
           } catch {}
         }
         hud.textContent = (record ? 'Nuevo récord' : 'Meta') + '　' + time(elapsed)
@@ -70,7 +70,7 @@ export function sprint(game, fx) {
       return gate >= 0
     },
     get best() {
-      return isFinite(best) ? time(best) : 'T'
+      return isFinite(best) ? time(best) : ''
     },
   }
 }

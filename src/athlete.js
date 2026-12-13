@@ -31,6 +31,13 @@ export function suit(parent, material) {
     skin.add(b)
     return b
   })
+  // All joints are expressed in the same pelvis space. Convert their
+  // bind-relative rigid transforms to real and dual quaternion pairs.
+  const real = bones.map((b) => b.quaternion)
+  const dual = bones.map(() => new T.Quaternion())
+  const shift = new T.Vector3()
+  material.uniforms.jointQ = { value: real }
+  material.uniforms.jointD = { value: dual }
   const skeleton = new T.Skeleton(bones)
   skin.bind(skeleton)
   skin.normalizeSkinWeights()
@@ -52,10 +59,10 @@ export function suit(parent, material) {
     bone.quaternion.copy(align).multiply(rot)
     bone.position.copy(a)
   }
-  return (body, pelvis, limbs, clench) => {
+  return (body, pelvis, limbs) => {
     bones[0].quaternion.copy(pelvis.quaternion)
     bones[1].quaternion.copy(body.quaternion)
-    for (const { s, arm, fore, palm, thigh, shin, boot } of limbs) {
+    for (const { s, grip, fore, palm, shin, boot } of limbs) {
       const i = s < 0 ? 2 : 9
       const shoulder = rest[i].clone().applyQuaternion(body.quaternion)
       orient(i, shoulder, fore.position, body.quaternion)
@@ -68,7 +75,7 @@ export function suit(parent, material) {
         .add(palm.position)
       bones[i + 3].quaternion
         .copy(bones[i + 2].quaternion)
-        .multiply(align.setFromAxisAngle(curlAxis, 0.72 * clench))
+        .multiply(align.setFromAxisAngle(curlAxis, 0.72 * grip))
       orient(
         i + 4,
         rest[i + 4].clone().applyQuaternion(pelvis.quaternion),
@@ -78,6 +85,11 @@ export function suit(parent, material) {
       orient(i + 5, shin.position, boot.position, bones[i + 4].quaternion)
       bones[i + 6].position.copy(boot.position)
       bones[i + 6].quaternion.copy(boot.quaternion)
+    }
+
+    for (let i = 0; i < bones.length; i++) {
+      shift.copy(rest[i]).applyQuaternion(real[i]).sub(bones[i].position).multiplyScalar(-0.5)
+      dual[i].set(shift.x, shift.y, shift.z, 0).multiply(real[i])
     }
   }
 }

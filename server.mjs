@@ -10,6 +10,13 @@ http
         '/Proyecto.zip': 'Proyecto.zip',
         '/Juego.zip': 'Juego.zip',
       }[path]
+    if (file === 'Proyecto.zip' && !fs.existsSync('dist/Proyecto.zip')) {
+      res.writeHead(302, {
+        Location: 'https://github.com/edies76/pruebascodex/archive/refs/heads/main.zip',
+      })
+      res.end()
+      return
+    }
     if (!file || !fs.existsSync('dist/' + file)) {
       res.writeHead(404)
       res.end()
