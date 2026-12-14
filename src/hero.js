@@ -102,11 +102,19 @@ function cloth(kind) {
  vec3 dx=dFdx(p),dy=dFdy(p);
  vec3 R1=cross(dy,N),R2=cross(N,dx);
  float magnitude=dot(dx,R1);
- float height=(kind>=7.?0.:.00027*ridge)+.000083*fine*(bump+.8*grain);
+ float height=(kind>=7.?0.:.00053*ridge+.0004*belt)+.000083*fine*(bump+.8*grain);
  vec3 b=sign(magnitude)*(dFdx(height)*R1+dFdy(height)*R2);
  N=normalize(N-b/max(abs(magnitude),1.e-10));
  vec3 ink=vec3(.015,.012,.025);
- vec3 base=mix(vec3(.008,.037,.105),vec3(.76,.006,.019),red);
+ vec3 base=mix(vec3(.006,.036,.083),vec3(.6,.008,.019),red);
+ if(kind==1.){
+   float seam=abs(abs(q.x)-.13+.044*cos(q.y*14.));
+   float panel=smoothstep(.001,.006,seam);
+   float stitch=step(.36,fract(q.y*116.))*(1.-smoothstep(.0004,.0017,abs(seam-.006)));
+   base*=.52+.48*panel;
+   base+=vec3(.049,.042,.034)*stitch;
+   base*=1.-.32*(1.-red)*smoothstep(.125,.153,abs(q.x));
+ }
  base=mix(base,ink,max(line*red,belt)*.94);
  if(kind==1.){
  vec2 v=vec2(abs(q.x),q.y-.304)*(q.z>0.?.94:1.5);
@@ -115,7 +123,10 @@ function cloth(kind) {
  logo=min(logo,leg(v,vec2(.01,.012),vec2(.10,.043),vec2(.174,.113)));
  logo=min(logo,leg(v,vec2(.01,-.004),vec2(.105,.004),vec2(.154,-.087)));
  logo=min(logo,leg(v,vec2(.01,-.021),vec2(.075,-.04),vec2(.116,-.147)));
- base=mix(base,q.z>0.?vec3(1.,.019,.015):ink,1.-smoothstep(-.001,.001,logo));
+ float feather=clamp(fwidth(logo)*.62,.0004,.003);
+ base=mix(base,ink,1.-smoothstep(.001,.003+feather,logo));
+ base=mix(base,q.z>0.?vec3(.93,.015,.016):vec3(.005,.011,.018),1.-smoothstep(-feather,feather,logo));
+ base+=vec3(.114,.058,.031)*(1.-smoothstep(.0,.0015,abs(logo+.0015)));
  }
  if(kind==7.)base=ink;
  if(kind==8.)base=vec3(.93,.96,1.);
@@ -129,9 +140,15 @@ function cloth(kind) {
  vec3 warm=vec3(1.,.49,.18);
  float spec=pow(max(dot(N,normalize(L+V)),0.),kind==8.?80.:24.);
  float rim=smoothstep(.14,.86,dot(N,L))*fres;
- vec3 col=base*(fill+key*warm*2.55)+warm*(spec*.87+rim*2.3);
+ vec3 col=base*(fill+key*warm*2.55)+warm*(spec*(.17+.31*red)+rim*1.55);
  col+=vec3(.23,.44,.84)*(pow(max(0.,dot(N,normalize(vec3(.58,.79,.25)+V))),18.)*.09+fres*.14)*sky;
- if(kind==9.)col=vec3(.43,.006,.016)*(.58+key); if(kind==8.)col+=.42;
+ if(kind==9.)col=vec3(.43,.006,.016)*(.58+key); if(kind==8.){
+ vec3 R=reflect(-V,N);
+ col=mix(vec3(.49,.64,.71),vec3(.98,.99,1.),smoothstep(-.52,.34,R.y));
+ col+=.76*spec+.26*step(.91,fract(R.x*5.))*step(.0,R.y);
+ col*=.93+.07*step(.24,fract((tex.y+tex.x)*24.));
+ }
+ if(kind<7.)col*=.79+.21*smoothstep(.0,26.,p.y+100.*studio);
  if(kind==10.)col=vec3(.004,.003,.009);
  col*=.94+.13*grain+fine*(.13*bump+.34*(grain-.5));
  gl_FragColor=vec4(col,1.);
@@ -207,7 +224,7 @@ export function createHero() {
         [0.146, 0.001, 0.001, 0.007],
       ],
       (v, a) => {
-        if (v.z < 0) v.z -= 0.009 * Math.exp(-(v.x * v.x + (v.y + 0.034) ** 2) * 1900)
+        if (v.z < 0) v.z -= 0.012 * Math.exp(-(v.x * v.x + (v.y + 0.034) ** 2) * 1900)
       },
       48,
       32,
@@ -227,7 +244,7 @@ export function createHero() {
           j = a.getY(i) + 0.5
         const u = (t - 0.51) * scale + 0.51
         const hi = -0.034 + 0.107 * u ** 1.4,
-          lo = hi - 0.069 * Math.pow(Math.sin(u * pi), 0.64)
+          lo = hi - 0.078 * Math.pow(Math.sin(u * pi), 0.64)
         const y = (hi + lo) * 0.5 + (hi - lo) * (j - 0.5) * scale
         const angle = 0.127 + 1.08 * u
         const radius = Math.sqrt(1 - ((y - 0.012) / 0.166) ** 2)
@@ -256,7 +273,7 @@ export function createHero() {
   function pose(tilt, twist, roll, look, data) {
     body.rotation.set(tilt, twist, roll, 'YXZ')
     head.rotation.set(look[0], look[1], look[2] || 0, 'YXZ')
-    pelvis.rotation.y = twist * 0.44
+    pelvis.rotation.set(tilt * 0.073, twist * 0.36, -roll * 0.34)
     for (const l of limbs) {
       const { s, arm, fore, thigh, shin, palm, boot } = l
       const shoulder = V(0.206 * s, 0.444, 0).applyQuaternion(body.quaternion),

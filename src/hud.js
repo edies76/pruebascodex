@@ -2,6 +2,9 @@ import { MathUtils } from 'three'
 const $ = (id) => document.getElementById(id)
 const clamp = MathUtils.clamp
 const modes = {
+  glide: 'Planeo',
+  slide: 'Deslizamiento',
+  wave: 'Saludo',
   sling: 'Catapulta',
   charge: 'Salto cargado',
   zip: 'Tirón',
@@ -32,31 +35,6 @@ export function instruments(mobile, bindings) {
   const charge = $('charge'),
     launch = $('launch'),
     tape = $('tape')
-  const lines = $('stream'),
-    ctx = lines.getContext('2d')
-  const streaks = Array.from({ length: 46 }, (_, i) => [
-    i * 2.39996,
-    Math.random(),
-    0.48 + Math.random() * 0.85,
-  ])
-  function stream(s, velocity) {
-    const a = s.effects && !s.aim ? clamp((velocity - 30) / 33 + (s.diving ? 0.22 : 0), 0, 1) : 0
-    lines.hidden = !a
-    if (!a) return
-    ctx.clearRect(0, 0, 960, 540)
-    ctx.strokeStyle = 'rgba(232,244,255,' + a * 0.45 + ')'
-    ctx.lineWidth = 1
-    ctx.beginPath()
-    for (const [angle, t, speed] of streaks) {
-      const r = 0.68 + 0.65 * ((s.time * speed + t) % 1)
-      const x = 500 * Math.cos(angle),
-        y = 280 * Math.sin(angle)
-      const d = r + 0.058 * speed * a
-      ctx.moveTo(480 + x * r, 270 + y * r)
-      ctx.lineTo(480 + x * d, 270 + y * d)
-    }
-    ctx.stroke()
-  }
   const cap = (k) => '<kbd>' + key(k) + '</kbd>'
   function tip(html) {
     if (hint.dataset.text !== html) {
@@ -69,7 +47,24 @@ export function instruments(mobile, bindings) {
       velocity = s.v.length()
     meter.textContent = Math.round(velocity * 3.6)
     bar.style.transform = 'scaleX(' + clamp(velocity / 62, 0.04, 1) + ')'
-    $('feedback').textContent = s.feedback
+    $('feedback').textContent = s.feedback + (s.chain > 1 ? '  ×' + s.chain : '')
+    if (mobile) $('dive').textContent = s.ground || s.wall ? 'Carga' : 'Picado'
+    const marker = $('marker'),
+      pt = s.preview?.point.clone().project(game.camera)
+    marker.hidden = !!(
+      !pt ||
+      s.swing ||
+      s.slings ||
+      (!s.locked && (s.aim || s.justStarted || s.ground || !game.input.assist)) ||
+      pt.z > 1 ||
+      Math.abs(pt.x) > 0.97 ||
+      Math.abs(pt.y) > 0.94
+    )
+    if (!marker.hidden) {
+      marker.style.left = (1 + pt.x) * 50 + '%'
+      marker.style.top = (1 - pt.y) * 50 + '%'
+      marker.classList.toggle('locked', !!s.locked)
+    }
     $('status').textContent = s.canRelease
       ? 'Suelta ahora'
       : s.takeoff
@@ -84,7 +79,7 @@ export function instruments(mobile, bindings) {
       $('length').textContent = Math.round(s.rope) + ' m'
       $('tension').style.transform = 'scaleX(' + clamp(s.tension / 85, 0.025, 1) + ')'
     }
-    sight.hidden = !s.aim && game.input.assist
+    sight.hidden = !!s.locked || (!s.aim && game.input.assist)
     sight.classList.toggle('manual', !s.aim)
     $('aim').classList.toggle('on', s.aim)
     if (!sight.hidden) {
@@ -108,14 +103,24 @@ export function instruments(mobile, bindings) {
         guide.textContent = mobile ? 'Poste' : key('KeyE')
       }
     }
-    stream(s, velocity)
+
     if (active) tip(!mobile && s.justStarted ? 'Cruza los seis puntos dorados de la avenida' : '')
     else if (s.aim) {
       if (mobile) tip('Red para fijar · Tirón para acercarte')
       else if (!s.aimHit) tip('Apunta a una superficie cercana')
       else tip((s.aimHit.swing ? cap('Mouse0') + ' Balanceo　' : '') + cap('KeyQ') + ' Tirón')
     } else if (fill > 0.09)
-      tip(mobile ? 'Suelta para salir' : 'Suelta ' + cap(s.load ? 'KeyE' : 'Space') + ' para lanzarte')
+      tip(
+        s.load
+          ? mobile
+            ? 'Suelta Acción'
+            : 'Suelta ' + cap('KeyE') + ' para lanzarte'
+          : mobile
+            ? 'Toca Saltar'
+            : cap('Space') + ' Salto cargado',
+      )
+    else if (s.locked)
+      tip(mobile ? 'Mantén Red' : cap('Mouse0') + ' Lanzar　' + cap('KeyB') + ' Cambiar')
     else if (s.justStarted)
       tip(
         mobile
@@ -127,6 +132,7 @@ export function instruments(mobile, bindings) {
               cap('KeyE') +
               ' Mantén para catapulta',
       )
+    else if (s.launchWindow > 0) tip(mobile ? 'Salta ahora' : cap('Space') + ' Rebote')
     else if (s.perched) tip(mobile ? 'Salta para impulsarte' : cap('Space') + ' Lanzarte')
     else if (s.wall)
       tip(
@@ -134,6 +140,7 @@ export function instruments(mobile, bindings) {
           ? 'Mueve la palanca para trepar'
           : cap('ShiftLeft') + ' Correr　' + cap('Space') + ' Saltar　' + cap('KeyE') + ' Soltar',
       )
+    else if (s.glide) tip(mobile ? 'Suelta Alas para caer' : 'Inclina la cámara para ganar velocidad')
     else if (s.anchor && !s.pull && hintTime < 9)
       tip(mobile ? 'Suelta Red al subir' : 'Suelta al subir　' + cap('ShiftLeft') + ' Acortar red')
     else if (!guide.hidden) tip(mobile ? 'Toca Acción para ir al poste' : cap('KeyE') + ' Ir al poste')
@@ -141,7 +148,7 @@ export function instruments(mobile, bindings) {
       tip(
         mobile
           ? 'Mantén Red'
-          : cap('Mouse0') + ' Red　' + cap('Mouse2') + ' Apuntar　' + cap('KeyF') + ' Acrobacia',
+          : cap('Mouse0') + ' Red　' + cap('KeyX') + ' Planear　' + cap('KeyF') + ' Acrobacia',
       )
     else tip('')
   }

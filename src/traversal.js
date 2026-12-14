@@ -81,7 +81,7 @@ export function assist(
     pair = mode === 'pair',
     zip = mode === 'zip'
   const low = clamp((22 - p.y) / 18, 0, 1)
-  const ahead = web ? clamp(36 - 0.28 * speed - 18 * pitch - 19 * low, 12, 51) : pair ? 32 : 36
+  const ahead = web ? clamp(36 - 0.28 * speed - 18 * pitch - 19 * low, 12, 51) : pair ? 32 : 34
   const aim = p.clone().addScaledVector(fwd, ahead)
   const lift = web
     ? clamp(44 - 24 * pitch + low * 12, 20, 70)
@@ -115,7 +115,7 @@ export function assist(
       found = target(p, b, a, V(nx, ny, nz))
       best = score
     }
-    const y = clamp(p.y + lift, b.base + 0.32, b.y - 0.24)
+    const y = clamp(p.y + lift, b.base + 0.32, b.y - 3.17)
     if (zip && p.y > b.y + 0.04) candidate(x, b.y, z, 0, 1, 0)
     if (p.x < b.x0 || p.x > b.x1) candidate(p.x < b.x0 ? b.x0 : b.x1, y, z, Math.sign(p.x - b.x), 0, 0)
     if (p.z < b.z0 || p.z > b.z1) candidate(x, y, p.z < b.z0 ? b.z0 : b.z1, 0, 0, Math.sign(p.z - b.z))

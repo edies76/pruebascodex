@@ -42,3 +42,10 @@ La ilustración del menú se generó para este proyecto. El diseño del personaj
 se adaptó a partir de las capturas proporcionadas por el usuario. Spider-Man
 y sus marcas pertenecen a sus respectivos titulares y quedan fuera de CC0.
 Proyecto de aficionados sin afiliación oficial.
+
+Adaptaciones en Horizonte 4.0
+art/profile.json usa vértices y caras de la misma base y los mismos
+modificadores de MakeHuman indicados arriba para los rostros. Los peatones
+cercanos combinan esta malla con art/athlete.json, ropa y peinados generados
+por el juego y muestras de marcha de Quaternius. Los modelos de distancia
+media conservan las animaciones de los GLB.

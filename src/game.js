@@ -1,3 +1,4 @@
+import { optics, cameraOrbit } from './optics.js'
 const mobile = matchMedia('(pointer:coarse)').matches
 import * as T from 'three'
 import { createHero, V } from './hero.js'
@@ -24,6 +25,17 @@ const renderer = new T.WebGLRenderer({
   alpha: true,
   powerPreference: 'high-performance',
 })
+const render = optics(renderer)
+let photo = null
+function draw(cam = game.camera) {
+  const s = game.state
+  render(
+    world.scene,
+    cam,
+    quality,
+    photo || !effects || !s.effects ? 0 : Math.max(s.catchPulse, s.perfect) * 1.6,
+  )
+}
 const hero = createHero(),
   menu = new T.Scene(),
   lens = new T.OrthographicCamera()
@@ -73,6 +85,9 @@ let sound = true,
   assist = true,
   invert = false,
   effects = true,
+  intensity = 1,
+  distance = 1,
+  slow = false,
   sensitivity = 1,
   lock = false,
   hintClock = 0
@@ -80,7 +95,10 @@ const settingsKey = 'horizonte.options.3'
 try {
   const o = JSON.parse(localStorage.getItem(settingsKey))
   if (o) {
-    if ([0, 1, 2].includes(o.quality)) quality = o.quality
+    if ([0.78, 1, 1.25, 1.5].includes(o.distance)) distance = o.distance
+    if ([0, 0.5, 1].includes(o.intensity)) intensity = o.intensity
+    slow = !!o.slow
+    if ([0, 1, 2, 3].includes(o.quality)) quality = o.quality
     auto = o.auto !== false
     assist = o.assist !== false
     invert = !!o.invert
@@ -95,7 +113,18 @@ function save() {
   try {
     localStorage.setItem(
       settingsKey,
-      JSON.stringify({ quality, auto, assist, invert, effects, sound, sensitivity }),
+      JSON.stringify({
+        quality,
+        auto,
+        assist,
+        invert,
+        effects,
+        sound,
+        sensitivity,
+        slow,
+        distance,
+        intensity,
+      }),
     )
   } catch {}
 }
@@ -103,7 +132,7 @@ function resize() {
   const a = innerWidth / innerHeight,
     h = 1.59
   const scale = playing
-    ? [software ? Math.min(0.73, Math.sqrt(249000 / (innerWidth * innerHeight))) : 0.74, 1, 1.48][
+    ? [software ? Math.min(0.73, Math.sqrt(249000 / (innerWidth * innerHeight))) : 0.74, 1, 1.18, 1.5][
         quality
       ]
     : 1.65
@@ -131,7 +160,8 @@ function resize() {
     game.camera.aspect = a
     game.camera.updateProjectionMatrix()
   }
-  if (paused && game) renderer.render(world.scene, game.camera)
+  if (photo) photo()
+  else if (paused && game) draw()
   if (!playing && panel) renderer.render(menu, lens)
 }
 resize()
@@ -145,7 +175,7 @@ function preferences() {
     world.light.castShadow = quality !== 0
   }
   if (game) {
-    Object.assign(game.input, { auto, sensitivity, assist, invert, effects })
+    Object.assign(game.input, { auto, sensitivity, assist, invert, effects, intensity, distance })
   }
   resize()
 }
@@ -205,8 +235,11 @@ function dialog(id) {
   if (id === 'help') {
     if (mobile)
       note(
-        'Usa la palanca para moverte y desliza para mirar. Mantén Saltar para cargar, Red para sujetarte o Acción para la catapulta. Toca Mira para apuntar.',
+        'Usa la palanca para moverte y desliza para mirar. Mantén Carga y toca Saltar, Red para sujetarte o Acción para la catapulta. Toca Mira para apuntar.',
       )
+    note(
+      'Pulsa Salto para despegar. Mantén Agacharse antes del salto para tomar impulso. En el aire, pulsa Salto con la red tensa para salir hacia delante o mantén Retroceder para ganar altura.',
+    )
     note(
       'Selecciona una acción y pulsa una letra, un número, Mayús, Ctrl, Espacio o un botón del ratón. Si ya tiene una función, se intercambian. Esc cancela el cambio.',
     )
@@ -223,8 +256,8 @@ function dialog(id) {
   } else if (id === 'options') {
     option(
       'Calidad gráfica',
-      ['Rendimiento', 'Equilibrada', 'Alta'][quality],
-      () => (quality = (quality + 1) % 3),
+      ['Rendimiento', 'Equilibrada', 'Alta', 'Ultra'][quality],
+      () => (quality = (quality + 1) % 4),
     )
     option(
       'Sensibilidad',
@@ -233,17 +266,32 @@ function dialog(id) {
     )
     option('Anclaje', assist ? 'Asistido' : 'Manual', () => (assist = !assist))
     option('Cámara dinámica', auto ? 'Sí' : 'No', () => (auto = !auto))
+    option(
+      'Distancia',
+      Math.round(distance * 100) + ' %',
+      () => (distance = distance === 0.78 ? 1 : distance === 1 ? 1.25 : distance === 1.25 ? 1.5 : 0.78),
+    )
+    option(
+      'Intensidad de cámara',
+      intensity === 1 ? 'Cine' : intensity ? 'Suave' : 'Estable',
+      () => (intensity = intensity === 1 ? 0.5 : intensity ? 0 : 1),
+    )
+    option('Ralentizar al apuntar en el aire', slow ? 'Sí' : 'No', () => (slow = !slow))
     option('Invertir eje vertical', invert ? 'Sí' : 'No', () => (invert = !invert))
-    option('Vibración y líneas de velocidad', effects ? 'Sí' : 'No', () => (effects = !effects))
+    option('Vibración y partículas', effects ? 'Sí' : 'No', () => (effects = !effects))
     option('Sonido', sound ? 'Activado' : 'Desactivado', toggleSound)
     if (location.protocol.startsWith('http')) {
       row('Descargar juego', 'HTML ↓', () => download('Horizonte.html'))
       row('Descargar proyecto', 'ZIP ↓', () => download('Proyecto.zip'))
     }
     note(
-      'Rendimiento reduce la resolución y desactiva las sombras dinámicas. Alta aumenta la resolución de renderizado.',
+      'Rendimiento reduce la resolución y desactiva las sombras dinámicas. Alta añade suavizado y luz difusa en los reflejos. Ultra aumenta la resolución y el muestreo. La ralentización se desactiva en contrarreloj.',
     )
   } else {
+    row('Fotografía', bindings.label('KeyH'), () => {
+      resume()
+      togglePhoto()
+    })
     row('Controles', '›', () => dialog('help'))
     row('Ajustes', '›', () => dialog('options'))
     row(
@@ -261,6 +309,16 @@ function dialog(id) {
       game.street()
       resume()
     })
+    for (const [label, ...spot] of [
+      ['Café Pórtico', 11, 1.215, 30, Math.PI / 2],
+      ['Parque del Este', 170, 1.215, 46, 0],
+      ['Distrito de las Artes', -150, 1.215, 136, 0],
+    ])
+      row(label, '↗', () => {
+        respawn()
+        game.visit(...spot)
+        resume()
+      })
     row('Volver al mirador', bindings.label('KeyR'), () => {
       respawn()
       resume()
@@ -298,6 +356,9 @@ function clear() {
     trick: false,
     action: false,
     zip: false,
+    fire: false,
+    cycle: false,
+    wave: false,
     hold: false,
   })
   $('#stick b').style.transform = ''
@@ -308,7 +369,41 @@ function pointer() {
     canvas.requestPointerLock()?.catch(() => {})
   } catch {}
 }
+function togglePhoto() {
+  if (photo) {
+    photo = null
+    document.body.classList.remove('photo')
+    $('#photo').hidden = true
+    $('#hud').hidden = false
+    prev = performance.now()
+    return
+  }
+  audio.update(null)
+  document.body.classList.add('photo')
+  $('#hud').hidden = true
+  $('#photo').hidden = false
+  photo = cameraOrbit(game, world, draw)
+}
+function shoot() {
+  const old = renderer.getPixelRatio()
+  renderer.setPixelRatio(Math.max(old, Math.min(1.5, 1920 / innerWidth)))
+  photo()
+  const a = document.createElement('a')
+  a.href = canvas.toDataURL('image/png')
+  renderer.setPixelRatio(old)
+  photo()
+  a.download = 'Horizonte-' + Date.now() + '.png'
+  a.click()
+}
+$('#capture').onclick = shoot
+$('#return').onclick = togglePhoto
+addEventListener('wheel', (e) => {
+  if (!playing || paused) return
+  if (photo) photo(0, 0, Math.sign(e.deltaY) * 0.42)
+  else game.input.cycle = true
+})
 function pause() {
+  if (photo) togglePhoto()
   if (!playing || busy || paused) return
   paused = true
   clear()
@@ -371,7 +466,7 @@ $('#start').onclick = () => {
         respawn()
         preferences()
         game.tick(0.016)
-        renderer.render(world.scene, game.camera)
+        draw()
         document.body.classList.add('playing')
         $('#hud').hidden = false
         $('#loading').hidden = true
@@ -386,6 +481,21 @@ $('#start').onclick = () => {
 }
 addEventListener('keydown', (e) => {
   const c = e.code
+  if (photo) {
+    e.preventDefault()
+    if (c === 'Escape' || bindings.translate(c) === 'KeyH') {
+      if (!e.repeat) togglePhoto()
+    } else if (c === 'KeyI' && !e.repeat) $('#photo').hidden = !$('#photo').hidden
+    else if (c === 'Enter' && !e.repeat) shoot()
+    else
+      photo(
+        c === 'ArrowLeft' ? -23 : c === 'ArrowRight' ? 23 : 0,
+        c === 'ArrowUp' ? -23 : c === 'ArrowDown' ? 23 : 0,
+        0,
+        c === 'KeyW' ? -2 : c === 'KeyS' ? 2 : 0,
+      )
+    return
+  }
   if (bindings.capture(c)) {
     e.preventDefault()
     return
@@ -433,11 +543,19 @@ addEventListener('keydown', (e) => {
 })
 function dispatch(code, down) {
   const action = bindings.translate(code)
+  if (photo && down) {
+    if (action === 'KeyH') togglePhoto()
+    return
+  }
   if (!action) {
     if (code.startsWith('Arrow')) game.input.keys[code] = down
     return
   }
   if (down) {
+    if (action === 'KeyH') {
+      togglePhoto()
+      return
+    }
     if (action === 'KeyG') {
       respawn()
       game.street()
@@ -462,7 +580,7 @@ addEventListener('keyup', (e) => {
 document.addEventListener('pointerlockchange', () => {
   let old = lock
   lock = !!document.pointerLockElement
-  if (old && !lock && playing && !paused) pause()
+  if (old && !lock && playing && !paused && !photo) pause()
 })
 addEventListener('contextmenu', (e) => e.preventDefault())
 addEventListener('blur', () => {
@@ -518,6 +636,16 @@ addEventListener('mouseup', (e) => {
 })
 addEventListener('pointermove', (e) => {
   if (!playing || paused) return
+  if (photo) {
+    if (e.pointerType === 'touch') {
+      if (e.pointerId === touchLook) {
+        photo(e.clientX - tx, e.clientY - ty)
+        tx = e.clientX
+        ty = e.clientY
+      }
+    } else if (lock || e.buttons) photo(e.movementX, e.movementY)
+    return
+  }
   const u = game.input
   if (e.pointerId === stick) {
     let r = $('#stick').getBoundingClientRect()
@@ -541,6 +669,7 @@ $('#stick').onpointerdown = (e) => {
 }
 for (const [id, key] of Object.entries({
   dive: 'ControlLeft',
+  wings: 'KeyX',
   zip: 'KeyQ',
   swing: 'Mouse0',
   jump: 'Space',
@@ -548,11 +677,13 @@ for (const [id, key] of Object.entries({
   trick: 'KeyF',
 })) {
   const button = $('#' + id)
+  let action
   button.onpointerdown = (e) => {
+    action = id === 'dive' && (game.state.ground || game.state.wall) ? 'KeyC' : key
     button.setPointerCapture(e.pointerId)
-    press(game.input, key, true)
+    press(game.input, action, true)
   }
-  button.onpointerup = button.onpointercancel = () => press(game.input, key, false)
+  button.onpointerup = button.onpointercancel = () => press(game.input, action, false)
 }
 $('#aim').onpointerdown = () => (game.input.aim = !game.input.aim)
 function releaseTouch(e) {
@@ -579,8 +710,11 @@ function animate(ms) {
     return
   }
   if (paused) return
+  if (photo) return
   if (mobile) game.input.keys.ShiftLeft = !!game.input.sprintTouch && !game.state.swing
-  game.tick(dt)
+  game.tick(
+    slow && !trial.active && game.input.aim && !game.state.ground && !game.state.wall ? dt * 0.68 : dt,
+  )
   const disk = V(-0.052, 0.212, -1).multiplyScalar(1300).add(game.camera.position).project(game.camera)
   const glow = $('#glow')
   glow.style.opacity =
@@ -593,10 +727,10 @@ function animate(ms) {
     '% ' +
     (1 - disk.y) * 50 +
     '%,#ffbb5d5c,#fc912e15 36%,transparent 72%)'
-  audio.update(game.state)
+  audio.update(game.state, world)
   trial.update(dt)
   if (!game.state.justStarted) hintClock += dt
   instrumentsUpdate(game, trial.active, hintClock)
-  renderer.render(world.scene, game.camera)
+  draw()
 }
 animate(0)

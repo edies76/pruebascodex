@@ -1,3 +1,4 @@
+import { commuter } from './streetwear.js'
 import * as T from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
@@ -17,10 +18,52 @@ export function citizens(scene, software) {
     fragmentShader: `
  varying vec2 d;void main(){gl_FragColor=vec4(.032,.021,.04,.54*(1.-smoothstep(.02,.5,length(d))));}`,
   })
-  const material = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })
+  const material = software
+    ? new T.MeshLambertMaterial({ vertexColors: true })
+    : new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.82 })
   async function load(name, i) {
     const bytes = Uint8Array.from(atob(CITY_ASSETS[name]), (c) => c.charCodeAt(0))
     const asset = await gltf.parseAsync(bytes.buffer, '')
+    // Refit the oversized heads of the original low-poly meshes in bind
+    // space, preserve neck attachment and average normals across UV seams.
+    asset.scene.traverse((mesh) => {
+      if (!mesh.isSkinnedMesh) return
+      const g = mesh.geometry,
+        a = g.attributes.position,
+        index = g.attributes.skinIndex,
+        weights = g.attributes.skinWeight
+      const head = mesh.skeleton.bones.findIndex((o) => o.name === 'Head')
+      const smooth = new Map(),
+        keys = []
+      for (let k = 0; k < a.count; k++) {
+        let h = 0
+        for (let j = 0; j < 4; j++)
+          if (index.getComponent(k, j) === head) h += weights.getComponent(k, j)
+        const x = a.getX(k),
+          y = a.getY(k),
+          z = a.getZ(k)
+        const fist = T.MathUtils.smoothstep(Math.abs(x), 1.1, 1.32)
+        const taper = 0.94 - 0.24 * h
+        a.setXYZ(
+          k,
+          x * taper,
+          y - Math.max(0, y - 2.14) * 0.28 * h + (1.98 - y) * fist * 0.24,
+          z * (0.95 - 0.23 * h - 0.28 * fist),
+        )
+        const key = [x, y, z].map((n) => Math.round(n * 500)).join(',')
+        keys[k] = key
+        if (!smooth.has(key)) smooth.set(key, new T.Vector3())
+      }
+      g.computeVertexNormals()
+      const n = g.attributes.normal,
+        normal = new T.Vector3()
+      for (let k = 0; k < a.count; k++) smooth.get(keys[k]).add(normal.fromBufferAttribute(n, k))
+      for (let k = 0; k < a.count; k++) {
+        normal.fromBufferAttribute(n, k).lerp(smooth.get(keys[k]).normalize(), 0.68).normalize()
+        n.setXYZ(k, normal.x, normal.y, normal.z)
+      }
+      g.computeBoundingSphere()
+    })
     const size = new T.Box3().setFromObject(asset.scene, true).getSize(new T.Vector3())
     for (let j = 0; j < 4; j++) {
       const model = clone(asset.scene)
@@ -38,7 +81,7 @@ export function citizens(scene, software) {
       scene.add(node)
       node.visible = false
       const actions = Object.fromEntries(asset.animations.map((c) => [c.name, mixer.clipAction(c)]))
-      actors.push({ node, mixer, actions, owner: null, kind: i })
+      actors.push({ node, mixer, actions, model, owner: null, kind: i })
     }
   }
   const ready =
@@ -47,6 +90,7 @@ export function citizens(scene, software) {
       : Promise.all(
           ['Casual_Female', 'Casual2_Male', 'Suit_Male', 'Casual3_Female', 'Worker_Male'].map(load),
         )
+  const detailed = []
   let last = 0
   function update(rows, p, t) {
     const dt = Math.min(0.15, t - last)
@@ -54,7 +98,8 @@ export function citizens(scene, software) {
     const close = rows
       .filter((a) => a.dist < 42 * 42)
       .sort((a, b) => a.dist - b.dist)
-      .slice(0, software ? Math.min(8, actors.length) : actors.length)
+      .slice(0, software ? Math.min(5, actors.length) : actors.length)
+    for (const c of detailed) c.root.visible = false
     for (let actor of actors) {
       if (actor.owner && !close.includes(actor.owner)) {
         lookup.delete(actor.owner)
@@ -75,7 +120,7 @@ export function citizens(scene, software) {
       // Step aside within the sidewalk when the player approaches at street level.
       const lane = Math.round(a.x / 80) * 80,
         side = Math.sign(a.x - lane)
-      const passing = Math.abs(a.z - p.z) < 3.7 && Math.abs(a.x - p.x) < 0.94 && p.y < 2.8
+      const passing = !a.fixed && Math.abs(a.z - p.z) < 3.7 && Math.abs(a.x - p.x) < 0.94 && p.y < 2.8
       if (passing && !a.yieldTo) {
         const toward = Math.sign(a.x - p.x) || side
         const candidate = a.x + toward * 1.03
@@ -88,7 +133,7 @@ export function citizens(scene, software) {
       const targetX = a.yieldTo ?? a.x
       a.footX = T.MathUtils.damp(a.footX ?? a.x, targetX, passing ? 7 : 3, dt)
       const stepping = Math.abs(a.footX - targetX) > 0.1
-      node.position.set(a.footX, 0.226, a.z)
+      node.position.set(a.footX, a.fixed && a.x > 13 ? 0.3 : 0.226, a.z)
       const watch = a.dist < 36,
         angle = stepping
           ? (Math.sign(targetX - a.footX) * Math.PI) / 2
@@ -100,7 +145,7 @@ export function citizens(scene, software) {
       const action = stepping
         ? 'Walk'
         : watch
-          ? a.kind % 2
+          ? a.waveUntil > t
             ? 'Victory'
             : 'Idle'
           : a.running
@@ -108,6 +153,18 @@ export function citizens(scene, software) {
             : a.idle
               ? 'Idle'
               : 'Walk'
+      const near = a.dist < (software ? 10 : 17) ** 2
+      actor.model.visible = !near
+      if (near) {
+        if (!actor.person) {
+          actor.person = commuter(actor.kind)
+          detailed.push(actor.person)
+          node.add(actor.person.root)
+        }
+        actor.person.root.visible = true
+        actor.person.update(t, dt, a, action, watch, p)
+        continue
+      }
       if (actor.current !== actions[action]) {
         actor.current?.fadeOut(0.23)
         const next = actions[action]
@@ -117,8 +174,16 @@ export function citizens(scene, software) {
         actor.current = next
       }
       mixer.update(dt)
+      const head = node.getObjectByName('Head')
+      if (head && watch) head.rotateX(-0.2 * Math.min(1, (p.y - 1) / 3))
     }
     return lookup
   }
-  return { ready, update }
+  return {
+    ready,
+    update,
+    greet(p, t) {
+      for (const a of lookup.keys()) if (a.dist < 36) a.waveUntil = t + 1.55 + 0.15 * a.kind
+    },
+  }
 }

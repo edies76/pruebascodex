@@ -54,10 +54,10 @@ press(u, 'Mouse0', true)
 frames(1)
 assert(g.state.swing && g.v.y > 11)
 reset()
-press(u, 'Space', true)
+press(u, 'KeyC', true)
 frames(52)
 assert(g.state.charge > 0.8 && !g.state.swing && g.state.ground)
-press(u, 'Space', false)
+press(u, 'Space', true)
 frames(1)
 const charged = g.v.y
 assert(!g.state.ground && charged > 24 && g.p.y > start.y)
@@ -285,6 +285,6 @@ for (const hz of [60, 30, 12]) {
   }
   assert(!race.active && minY > 4)
   assert(events.filter((e) => e === 'web').length >= 4)
-  assert(+record['horizonte.record.3'] > 0)
+  assert(+record['horizonte.record.4'] > 0)
   console.log(hz + ' Hz · ' + (n / hz).toFixed(2) + ' s, altura mínima ' + minY.toFixed(2) + ' m')
 }

@@ -9,6 +9,12 @@ const g = gameplay(w, createHero(), () => {}),
   u = g.input
 let seed = 6191
 const rnd = () => (seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296
+import { gap } from '../src/spatial.js'
+import { Vector3 } from 'three'
+let stuckCount = 0,
+  worst = 0,
+  together = 0
+const probe = new Vector3()
 let top = 0,
   maxError = 0,
   penetration = 0,
@@ -54,6 +60,17 @@ for (let i = 0; i < 9000; i++) {
     (b) => g.p.x > b.x0 && g.p.x < b.x1 && g.p.z > b.z0 && g.p.z < b.z1 && g.p.y > b.base && g.p.y < b.y,
   )
   if (body) penetration++
+  for (const b of s.contacts) {
+    const sep = gap(g.p, b, probe, s.crouch)
+    if (sep < -0.001) {
+      stuckCount++
+      if (sep < worst) {
+        worst = sep
+        console.log(i, s.mode, g.p, b.kind, sep)
+      }
+    }
+    if (s.anchor && s.tension > 0 && sep <= 0.001) together++
+  }
   if (g.v.length() > top) top = g.v.length()
   if (s.pull && s.anchor === null) stuck++
 }
@@ -62,3 +79,7 @@ assert.equal(stuck, 0)
 assert(maxError < 0.01)
 assert(top < 100)
 console.log('OK · 9000 pasos con entradas mixtas y cámara libre.')
+
+assert.equal(stuckCount, 0)
+assert(together > 0)
+console.log('Contactos con tensión', together, '· Error máximo de longitud', maxError.toFixed(6), 'm')

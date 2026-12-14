@@ -1,3 +1,6 @@
+import { flight } from './aerial.js'
+import { wake } from './wake.js'
+import { gap } from './spatial.js'
 import * as T from 'three'
 import { V } from './hero.js'
 import { stridePose } from './locomotion.js'
@@ -5,6 +8,9 @@ import { webs } from './strands.js'
 const { lerp, damp, clamp, smoothstep } = T.MathUtils
 const pi = Math.PI
 function modeFor(s) {
+  if (s.glide) return 'glide'
+  if (s.sliding) return 'slide'
+  if (s.wave) return 'wave'
   if (s.slings) return 'sling'
   if (s.pull) return 'zip'
   if (s.anchor) return s.tension > 1 ? 'swing' : 'cast'
@@ -26,9 +32,12 @@ function modeFor(s) {
 function solve(base, end, pole, a, b) {
   const axis = end.clone().sub(base)
   const d = clamp(axis.length(), Math.abs(a - b) + 0.015, a + b - 0.002)
+  if (axis.lengthSq() < 1e-10) axis.set(0, -1, 0)
   axis.normalize()
   const along = (d * d + a * a - b * b) / (2 * d)
-  pole.addScaledVector(axis, -axis.dot(pole)).normalize()
+  pole.addScaledVector(axis, -axis.dot(pole))
+  if (pole.lengthSq() < 1e-8) pole.crossVectors(axis, Math.abs(axis.y) < 0.92 ? V(0, 1, 0) : V(1, 0, 0))
+  pole.normalize()
   end.copy(base).addScaledVector(axis, d)
   return base
     .clone()
@@ -71,7 +80,10 @@ export function choreography(hero, scene) {
   const { root } = hero,
     paintWeb = webs(scene, hero),
     contact = shadow(scene)
-  const channels = {}
+  const channels = {},
+    sampleFlight = flight(),
+    effects = wake(scene, hero),
+    pins = new Map()
   let lean = 0,
     phase = 0,
     rotation = 0,
@@ -109,9 +121,18 @@ export function choreography(hero, scene) {
     const tuck = Math.sin(pi * clamp(s.flip / 0.62, 0, 1))
     const recovery = Math.sin(pi * clamp(s.roll / 0.51, 0, 1))
     if (reset) {
+      pins.clear()
       lean = phase = rotation = tilt = twist = rollAxis = turnAxis = 0
     }
-    phase = (phase + dt * clamp(speed / (s.wall ? 3.35 : 4.4), 0, 2.6)) % 1
+    phase = s.gait
+    const glide = weight('glide', s.glide, 17)
+    const slide = weight('slide', s.sliding, 17)
+    const hello = weight('wave', s.wave > 0, 14)
+    const flourish = weight(
+      'flourish',
+      s.release > 0 && !s.anchor && !s.ground && !s.wall && !s.flip && !s.diving && !s.glide,
+      19,
+    )
     if (s.flip) {
       const u = smoothstep(1 - s.flip / 0.62, 0, 1)
       turnAxis = s.trick === 2 ? u * 2 * pi : s.trick === 0 ? -u * 2 * pi : 0
@@ -132,32 +153,44 @@ export function choreography(hero, scene) {
         .sub(s.p)
         .normalize()
     const swing = Math.atan2(-lastReach.dot(facing), Math.max(0.3, lastReach.y))
-    const pitch = s.pull
-      ? -0.94
-      : s.anchor
-        ? swing * 0.9
-        : s.diving
-          ? -2.65
-          : s.wall
-            ? 0
-            : s.ground
+    const { bow, flare, cast, low, flex } = sampleFlight(s, dt, lastReach, facing, reset)
+    const pitch = s.glide
+      ? -1.39 + clamp(s.v.y * 0.011, -0.26, 0.05)
+      : s.pull
+        ? -0.94
+        : s.anchor
+          ? swing * 0.9
+          : s.diving
+            ? -2.65
+            : s.wall
               ? 0
-              : s.flip
+              : s.ground
                 ? 0
-                : -0.36 + clamp(s.v.y * 0.016, -0.54, 0.45)
-    rotation = damp(rotation, pitch, 12, dt)
+                : s.flip
+                  ? 0
+                  : -0.36 + clamp(s.v.y * 0.016, -0.54, 0.45)
+    rotation = damp(rotation, pitch + bow[8] * web + flare[8] * flourish, 12, dt)
     const sidePull = lastReach.x * Math.cos(s.facing) + lastReach.z * Math.sin(s.facing)
     lean = damp(lean, s.anchor ? clamp(-sidePull * 0.83, -0.48, 0.48) : 0, 11, dt)
-    const yaw = -s.facing - 0.12 * perch
+    const yaw = -s.facing - 0.12 * perch + s.hand * (flare[7] * flourish + bow[7] * web) * 0.36
     root.rotation.set(
       rotation + turnAxis,
       yaw,
-      rollAxis + lean - 0.22 * s.bank * air - 0.36 * vault,
+      rollAxis +
+        lean -
+        (0.22 * air + 0.41 * glide) * s.bank -
+        0.36 * vault +
+        (bow[9] * web + flare[9] * flourish) * s.hand -
+        0.11 * move * s.bank,
       'YXZ',
     )
     root.position.copy(s.p)
     root.position.y +=
-      0.027 * move * Math.cos(phase * pi * 4) - 0.68 * perch - 0.33 * compression - 0.39 * recovery
+      0.038 * move * Math.cos(phase * pi * 4) -
+      0.68 * perch -
+      Math.max(0.37 * compression, 0.54 * slide, s.crouch ? 0.35 : 0) -
+      0.39 * recovery -
+      0.055 * move
     const inv = root.quaternion.clone().invert()
     const local = (d) => d.clone().applyQuaternion(inv).normalize()
     const reach = local(lastReach),
@@ -173,12 +206,18 @@ export function choreography(hero, scene) {
       0.28 * tuck -
       0.38 * vault -
       0.26 * air * (1 - web) * (1 - dive) +
-      0.24 * sling
+      0.24 * sling +
+      0.31 * s.brake -
+      0.24 * flex * web +
+      0.46 * slide +
+      0.28 * glide
     tilt = damp(tilt, lerp(baseTilt, clamp(up * 0.52, -0.55, 0.48), sight), 18, dt)
     twist = damp(
       twist,
       0.17 * move * Math.sin(phase * pi * 2) +
-        0.28 * s.hand * web +
+        bow[7] * s.hand * web +
+        flare[7] * flourish * s.hand +
+        0.16 * hello +
         0.36 * vault +
         sight * (clamp(angle, -0.7, 0.7) * 0.47 + 0.3),
       15,
@@ -199,6 +238,8 @@ export function choreography(hero, scene) {
       lerp(-twist * 0.52, clamp(angle - twist, -0.82, 0.82), sight),
       -0.08 * s.bank,
     ]
+    head[0] += glide * 0.42 + web * 0.12 * flex
+    head[1] += s.hand * (web * 0.15 - flourish * 0.25) + 0.09 * Math.sin(s.time * 1.34) * (1 - air)
     head[0] = lerp(head[0], 0.46, perch)
     head[1] = lerp(head[1], 0.32, perch)
     head[2] = lerp(head[2], -0.19, perch)
@@ -228,35 +269,62 @@ export function choreography(hero, scene) {
         if (aerial > 0.001) {
           // Three flight silhouettes. Shift from spread limbs to a tucked spin,
           // then streamline both legs above the head for a steep dive.
-          const length = leading ? -0.12 : 1.36
+          const length = leading
+            ? -0.18 + 0.23 * Math.sin(s.time * 3) + low * 0.6
+            : 0.96 + clamp(-s.v.y * 0.021, -0.46, 0.61)
           const thigh = lerp(lerp(length, 0.05, dive), 1.92, tuck)
           const shin = lerp(lerp(length - (leading ? 0.33 : 1.98), -0.14, dive), -0.49, tuck)
           const [kneecap, ankle] = leg(hip, side, lerp(0.39, 0.08, dive), thigh, shin)
           poses[2].lerp(kneecap, aerial)
           poses[3].lerp(ankle, aerial)
-          const out = V(side * 0.525, side * 0.06, 0.11)
+          const out = V(
+            side * (leading ? 0.51 : 0.37),
+            side * 0.08 + clamp(-s.v.y * 0.011, -0.35, 0.33),
+            leading ? 0.11 : 0.34,
+          )
             .lerp(V(0.21 * side, -0.5, 0.13), dive)
             .lerp(V(0.19 * side, -0.35, -0.33), tuck)
           arm(out.add(shoulder), elbow(), aerial)
         }
         if (web > 0.001) {
-          const extend = clamp(s.tension / 52, 0, 1)
-          const bend = leading ? 0.11 : 1.13 - extend * 0.42
-          const [k, a] = leg(
-            hip,
-            side,
-            0.19,
-            bend - 0.18 - extend * 0.23,
-            bend - (leading ? 0.49 : 1.64),
-          )
+          const index = leading ? 0 : 1
+          const [k, a] = leg(hip, side, 0.17 + Math.abs(s.bank) * 0.22, bow[index], bow[index + 2])
           poses[2].lerp(k, web)
           poses[3].lerp(a, web)
           const goal = shoulder.clone().addScaledVector(reach, 0.56)
           if (!leading) {
-            goal.copy(shoulder).add(V(0.42 * side, -0.27, 0.22))
+            goal.copy(shoulder).add(V(side * bow[4], bow[5], bow[6]))
             goal.lerp(V(0, 0.43, 0).addScaledVector(reach, 0.51), dual)
           } else if (dual > 0.01) goal.x = lerp(goal.x, reach.x * 0.48 + 0.035 * side, dual)
+          if (leading && !s.takeoff)
+            goal.lerp(
+              shoulder.clone().add(V(side * cast[0], cast[1], cast[2])),
+              1 - smoothstep(s.age, 0.012, 0.112),
+            )
           arm(goal, V(0.65 * side, -0.24, 0.66), web)
+        }
+        if (flourish > 0.001) {
+          const i = leading ? 0 : 1
+          const [k, a] = leg(hip, side, 0.31, flare[i], flare[i + 2])
+          poses[2].lerp(k, flourish)
+          poses[3].lerp(a, flourish)
+          arm(
+            shoulder.clone().add(V(side * flare[4], (leading ? 1 : -0.81) * flare[5], flare[6])),
+            elbow(),
+            flourish,
+          )
+        }
+        if (glide > 0.001) {
+          arm(shoulder.clone().add(V(0.55 * side, -0.105, 0.034)), elbow(), glide)
+          plant(hip.clone().add(V(0.17 * side, -0.84, 0.06 * side)), glide)
+        }
+        if (hello > 0.001 && side === 1) {
+          arm(
+            shoulder.clone().add(V(0.26 + 0.135 * Math.sin(s.wave * 16), 0.37, -0.18)),
+            V(1, -0.2, 0),
+            hello,
+          )
+          poses[6] = 0
         }
         if (wall > 0.001) {
           const stride = Math.sin(phase * 2 * pi) * side * clamp(speed / 3, 0, 1)
@@ -290,17 +358,104 @@ export function choreography(hero, scene) {
           arm(shoulder.clone().addScaledVector(aimDirection, 0.55), elbow(), sight)
         }
         if (previous) for (let i = 0; i < 4; i++) poses[i].lerp(previous[side < 0 ? 0 : 1][i], perch)
+        if (slide > 0.01) {
+          plant(V(side * 0.21, -0.31, side < 0 ? -0.77 : 0.15), slide)
+          arm(V(side * 0.41, side < 0 ? 0.2 : -0.24, 0.11), elbow(), slide)
+        }
+        // Retain each stance point in world coordinates until toe-off.
+        const toWorld = (v) => v.clone().applyQuaternion(root.quaternion).add(root.position)
+        const toLocal = (v) => v.clone().sub(root.position).applyQuaternion(inv)
+        const gait = (phase + (side < 0 ? 0.5 : 0)) % 1
+        const pin = (index, at, duration, enabled) => {
+          const key = side * index
+          if (!enabled) {
+            pins.delete(key)
+            return at
+          }
+          let point = pins.get(key)
+          if (!point || point.distanceToSquared(at) > duration ** 2) {
+            point = at
+              .clone()
+              .addScaledVector(s.v, Math.min(0.065, (duration * 0.43) / Math.max(1, speed)))
+            pins.set(key, point)
+          }
+          return point
+        }
+        const onFloor = s.ground && !s.perched && perch < 0.03 && !s.roll && !s.sliding && !s.vault
+        const foot = toWorld(poses[3])
+        if (onFloor) {
+          const stance = gait < 0.32 || speed < 0.5
+          if (stance) {
+            foot.y = s.p.y - 0.908
+            const point = pin(3, foot, 0.53, true)
+            point.y = foot.y
+            plant(toLocal(point), 1)
+            poses[4][0] = 0
+          } else pins.delete(3 * side)
+        } else pins.delete(3 * side)
+        if (s.wall) {
+          const n = s.wall.normal,
+            b = s.wall.b
+          for (const [i, h] of [
+            [1, 0.073],
+            [3, 0.17],
+          ]) {
+            const a = toWorld(poses[i])
+            const dist =
+              (a.x - b.x) * n.x + (a.z - b.z) * n.z - 0.5 * (Math.abs(n.x) * b.w + Math.abs(n.z) * b.d)
+            const hold = speed < 0.3 || (gait + (i === 1 ? 0.5 : 0)) % 1 < 0.34
+            a.addScaledVector(n, h - dist + (hold ? 0 : 0.09) + (s.wall.relief || 0))
+            const goal = toLocal(pin(i + 4, a, 0.45, hold && !s.wall.corner))
+            if (i === 1) arm(goal, elbow(), 1)
+            else plant(goal, 1)
+          }
+        } else {
+          pins.delete(5 * side)
+          pins.delete(7 * side)
+        }
+        for (const i of [1, 3]) {
+          const a = toWorld(poses[i]),
+            n = V()
+          let changed = false
+          for (const b of s.contacts) {
+            if (
+              a.x < b.x0 - 0.12 ||
+              a.x > b.x1 + 0.12 ||
+              a.y < b.base - 0.12 ||
+              a.y > b.y + 0.12 ||
+              a.z < b.z0 - 0.12 ||
+              a.z > b.z1 + 0.12
+            )
+              continue
+            const d = gap(a, b, n, false, i === 1 ? 0.076 : 0.104, true)
+            if (d < 0) {
+              a.addScaledVector(n, -d)
+              changed = true
+            }
+          }
+          if (changed) {
+            if (i === 1) arm(toLocal(a), elbow(), 1)
+            else plant(toLocal(a), 1)
+          }
+        }
         poses[4][0] = lerp(poses[4][0], -0.73, air * (1 - recovery))
         poses[4][0] = lerp(poses[4][0], 0, perch)
         poses[4][1] = lerp(poses[4][1], side < 0 ? 0.98 : 1.18, perch)
         poses[6] = Math.max(poses[6] * 0.62, web * (leading ? 1.13 : dual), sling)
+        // Cartesian crossfades between opposed limb directions shorten
+        // segments. Solve again with the blended bend plane and wrist/ankle.
+        if (perch < 0.99) {
+          poses[0] = solve(shoulder, poses[1], poses[0].clone().sub(shoulder), 0.289, 0.277)
+          poses[2] = solve(hip, poses[3], poses[2].clone().sub(hip), 0.432, 0.445)
+        }
         return poses
       },
     )
     contact.visible = s.ground && !s.perched
     contact.position.set(s.p.x, s.p.y - 0.997, s.p.z)
     root.updateMatrixWorld()
-    paintWeb(s)
+    paintWeb(s, reset)
+    effects(s, reset)
     return state
   }
 }

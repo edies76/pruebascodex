@@ -1,3 +1,4 @@
+import { gap, slide, indexOfSolids } from './spatial.js'
 import * as T from 'three'
 import { V } from './hero.js'
 import { cast, wrapEdge, visible, precise, assist, findPerch } from './traversal.js'
@@ -33,13 +34,14 @@ export function gameplay(world, hero, fx) {
     action: false,
     auto: true,
     sensitivity: 1,
+    distance: 1,
+    intensity: 1,
     assist: true,
     effects: true,
     invert: false,
   }
   let boxes = [],
     near = [],
-    solids = [],
     floorBoxes = [],
     aimHit,
     post
@@ -73,14 +75,42 @@ export function gameplay(world, hero, fx) {
     feedback = message
     notice = ttl
   }
+  const grid = indexOfSolids(world.buildings.concat(world.obstacles))
+  const wallOut = V(),
+    beforeStep = V(),
+    renderPrev = V(),
+    visual = V(),
+    wallCheck = V()
+  const H = 1 / 120
+  let carry,
+    glide,
+    crouch,
+    sliding,
+    release,
+    catchPulse,
+    launchWindow,
+    chain,
+    lastMove,
+    wave,
+    gait,
+    cycle,
+    locked,
+    boom,
+    preview,
+    previewTime,
+    nearGround,
+    brake
+  function score(label) {
+    if (time - lastMove > 3.5) chain = 0
+    chain++
+    lastMove = time
+    signal(label, 0.62)
+  }
   function refreshArea() {
-    // Broad phase once per rendered frame. All subsequent sweeps run at <= 1/120 s.
-    near = world.buildings.filter((b) => Math.abs(b.x - p.x) < 163 && Math.abs(b.z - p.z) < 163)
-    solids = world.obstacles.filter((b) => Math.abs(b.x - p.x) < 143 && Math.abs(b.z - p.z) < 143)
-    boxes = near.concat(solids)
-    floorBoxes = boxes
-      .filter((b) => Math.abs(b.x - p.x) < b.w / 2 + 15 && Math.abs(b.z - p.z) < b.d / 2 + 15)
-      .concat(world.traffic || [])
+    grid(p.x - 145, p.x + 145, p.z - 145, p.z + 145, boxes)
+    near = boxes.filter((b) => !b.kind)
+    grid(p.x - 18, p.x + 18, p.z - 18, p.z + 18, floorBoxes)
+    if (world.traffic) floorBoxes.push(...world.traffic)
   }
   function reset(street = false) {
     yaw =
@@ -110,6 +140,14 @@ export function gameplay(world, hero, fx) {
       stepCycle =
       aimBlend =
         0
+    glide = crouch = sliding = false
+    carry = release = catchPulse = launchWindow = chain = wave = gait = cycle = previewTime = brake = 0
+    nearGround = 100
+    wallOut.set(0, 0, 0)
+    boom = 1
+    locked = preview = null
+    lastMove = -10
+    input.fire = input.wave = input.cycle = false
     ground = true
     justStarted = !street
     pressed = diving = runWall = perched = false
@@ -122,6 +160,8 @@ export function gameplay(world, hero, fx) {
     input.jump = input.trick = input.action = input.zip = false
     if (street) p.set(10.4, 1.215, 34)
     else p.set(0, 78.01, 57.69)
+    renderPrev.copy(p)
+    visual.copy(p)
     v.set(0, 0, 0)
     mode = street ? 'idle' : 'perch'
     refreshArea()
@@ -130,7 +170,10 @@ export function gameplay(world, hero, fx) {
     animate(state(), 0, true)
   }
   function detach(sound = true) {
-    if (anchor && sound) fx('off')
+    if (anchor && sound) {
+      fx('off')
+      release = 0.46
+    }
     takeoff = 0
     pivot = anchor = owner = destination = null
     pull = tension = age = rope = 0
@@ -141,9 +184,37 @@ export function gameplay(world, hero, fx) {
     wallCool = 0.15
     charge = load = roll = vault = coyote = 0
   }
-  function query(fwd, x, mode) {
-    if (input.aim || !input.assist) return precise(camera, p, boxes)
-    return assist(p, fwd, pitch, near, boxes, { mode, speed: planar(v), hand, side: x })
+  function detail(hit, origin, direction) {
+    if (!world.pick) return hit
+    const end = hit ? hit.point.clone().sub(origin) : direction.clone().multiplyScalar(122)
+    const trim = world.pick(origin, end, p)
+    if (!trim) return hit
+    const { point, normal } = trim
+    const range = p.distanceTo(point)
+    if (range < 2.2 || !visible(p, point, boxes, hit?.b)) return null
+    // Preserve traversal of structural faces directly behind a pilaster.
+    const parent =
+      hit && hit.point.distanceTo(point) < 1.3 && normal.dot(hit.normal) > 0.95 ? hit.b : null
+    return {
+      ...trim,
+      b: parent || trim.b,
+      range,
+      kind: normal.y > 0.8 ? 'Cornisa' : point.y > p.y + 2 ? 'Balanceo' : 'Fachada',
+      swing: point.y > p.y + 1.25,
+    }
+  }
+  function exact() {
+    return detail(precise(camera, p, boxes), camera.position, camera.getWorldDirection(V()))
+  }
+  function query(fwd, x, mode, select = false) {
+    if (locked && !select) return locked
+    if ((input.aim || !input.assist) && !select) return exact()
+    const predicted = fwd.clone()
+    if (mode === 'web' && !select && !x && v.dot(fwd) > 18) {
+      predicted.lerp(V(v.x, 0, v.z).normalize(), 0.22).normalize()
+    }
+    const target = assist(p, predicted, pitch, near, boxes, { mode, speed: planar(v), hand, side: x })
+    return target ? detail(target, p, fwd) : null
   }
   function connect(hit, zip, fwd) {
     if (!hit || (!zip && !hit.swing)) {
@@ -151,6 +222,9 @@ export function gameplay(world, hero, fx) {
       return
     }
     if (zip && refresh > 0) return
+    locked = null
+    previewTime = 0
+    wave = 0
     const fromGround = ground,
       fromWall = wall
     leave()
@@ -162,6 +236,21 @@ export function gameplay(world, hero, fx) {
     const side = -delta.x * fwd.z + delta.z * fwd.x
     hand = Math.abs(side) < 1 ? -hand : Math.sign(side)
     rope = delta.length()
+    if (!zip && !fromGround && v.y < -18) {
+      // Roll part of a diving catch into the tangent. Keep the component
+      // along the web if approaching its anchor, so the line can go slack.
+      const axis = delta.clone().normalize()
+      const speed = v.length(),
+        out = -v.dot(axis)
+      if (out > 0) {
+        v.addScaledVector(axis, out)
+        if (v.length() < 1) v.copy(fwd).addScaledVector(axis, -axis.dot(fwd))
+        v.setLength(Math.min(speed, Math.hypot(v.length(), out * 0.86)))
+        catchPulse = 0.38
+        score('Recuperación')
+        fx('taut')
+      }
+    }
     if (zip) {
       destination = hit
       pull = 1.1 + rope / 50
@@ -191,8 +280,14 @@ export function gameplay(world, hero, fx) {
       v.addScaledVector(n, 14 + power * 6)
       v.y = clamp(v.y * 0.42 + 14 + power * 8, 11, 26)
     } else if (anchor) {
+      const clean = cleanRelease(fwd)
+      const snap = pull && anchor.distanceTo(p) < 6
+      const high = move.dot(fwd) < -0.2
+      const boost = snap ? 18 : clean ? 11 : 5
       detach()
-      v.y += 5.4
+      v.addScaledVector(fwd, high ? 1 : boost)
+      v.y = Math.max(snap ? 17 : -Infinity, v.y + (high ? boost + 6 : 5.4))
+      if (snap || clean) score(snap ? 'Rebote' : 'Impulso perfecto')
     } else if (ground || coyote > 0) {
       const direction = move.lengthSq() > 0.01 ? move.clone().normalize() : fwd
       const edge =
@@ -207,6 +302,13 @@ export function gameplay(world, hero, fx) {
       v.addScaledVector(direction, Math.max(0, push - v.dot(direction)))
       v.y = 13 + 15 * power + (perched ? 4 : 0)
     } else return
+    if (launchWindow > 0) {
+      v.y += 7
+      if (!wall) v.addScaledVector(fwd, 11)
+      score('Rebote')
+      launchWindow = 0
+    }
+    wave = 0
     leave()
     wallCool = 0.26
     jumpTime = 0.52
@@ -248,7 +350,9 @@ export function gameplay(world, hero, fx) {
   function fire() {
     const amount = Math.min(load, 1)
     v.copy(launchDir).multiplyScalar(18 + amount * 36)
-    v.y = 9 + amount * 14
+    const lift = clamp(0.157 - pitch, -0.48, 0.75)
+    v.y = 9 + amount * (14 + lift * 23)
+    v.multiplyScalar(Math.hypot(18 + amount * 36, 9 + amount * 14) / v.length())
     leave()
     shake = 0.18 * amount
     jumpTime = 0.34
@@ -268,7 +372,8 @@ export function gameplay(world, hero, fx) {
       detach()
       return
     }
-    if (distance < 0.6) {
+    if (distance < Math.max(0.038, dt * 21)) {
+      launchWindow = 0.28
       p.add(line)
       detach(false)
       if (toPost || normal.y > 0.5) {
@@ -277,7 +382,7 @@ export function gameplay(world, hero, fx) {
         perched = toPost
         support = b
         fx('land')
-      } else if (normal.y === 0 && !b.kind) {
+      } else if (normal.y === 0 && (!b.kind || (b.kind === 'solid' && b.y - b.base > 3))) {
         wall = { b, normal }
         v.set(0, 0, 0)
         fx('wall')
@@ -293,7 +398,9 @@ export function gameplay(world, hero, fx) {
   function floorHeight() {
     if (Math.abs((((p.x % 80) + 120) % 80) - 40) < 8 || Math.abs((((p.z % 96) + 144) % 96) - 48) < 8)
       return 1.01
-    return world.indoors.some((b) => Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.z - b.z) < b.d / 2)
+    return (world.rooms || world.indoors).some(
+      (b) => Math.abs(p.x - b.x) < b.w / 2 && Math.abs(p.z - b.z) < b.d / 2,
+    )
       ? 1.29
       : 1.215
   }
@@ -310,7 +417,7 @@ export function gameplay(world, hero, fx) {
       } else fx(speed > 23 ? 'heavy' : 'land')
     }
   }
-  function collide(dt, forward, move, sprint, prevY) {
+  function collide(move, sprint) {
     const before = ground,
       floor = floorHeight(),
       vy = v.y
@@ -320,74 +427,61 @@ export function gameplay(world, hero, fx) {
       p.y = floor
       ground = true
     }
-    for (const b of floorBoxes) {
-      const dx = p.x - b.x,
-        dz = p.z - b.z,
-        ox = b.w * 0.5 + 0.318 - Math.abs(dx),
-        oz = b.d * 0.5 + 0.318 - Math.abs(dz)
-      const top = b.y + 1.01
-      if (ox <= 0 || oz <= 0 || p.y + 0.8 < b.base || p.y > top + 0.003) continue
-      if ((prevY >= top - 0.09 || (before && top - prevY <= 0.36)) && vy <= 0.01) {
-        p.y = top
+    slide(beforeStep, p, floorBoxes, crouch, (b, n) => {
+      const approach = n.dot(v)
+      const top = b.y + 1.01,
+        height = top - p.y
+      if (n.y > 0.62 && vy <= 0.01) {
         ground = true
         support = b
-        continue
+        if (Math.abs(n.y - 1) < 0.001) p.y = top
+        return
       }
-      if (p.y >= top) continue
-      if (prevY + 0.8 <= b.base + 0.01 && vy > 0) {
-        v.y = 0
-        p.y = b.base - 0.81
-        continue
-      }
-      const normal = ox < oz ? V(Math.sign(dx) || 1, 0, 0) : V(0, 0, Math.sign(dz) || 1)
-      const approach = normal.dot(v)
-      p.addScaledVector(normal, Math.min(ox, oz) + 0.0001)
-      const height = top - p.y
+      if (approach < 0) v.addScaledVector(n, -approach)
+      if (Math.abs(n.y) > 0.1) return
       if (
         before &&
         !vault &&
+        !crouch &&
         height > 0 &&
         height < (sprint ? 1.95 : 1.17) &&
-        (move.dot(normal) < -0.2 || approach < -2)
+        move.dot(n) < -0.2
       ) {
         vault = 0.42
         ground = false
         v.y = Math.sqrt(50 * (height + 0.18))
         fx('step')
-        continue
+        return
       }
-      if (vault > 0 && vy > 0 && height < 2.05) continue
-      if (approach < 0) v.addScaledVector(normal, -approach)
       const face = !b.kind || (b.kind === 'solid' && b.y - b.base > 3)
-      if (
-        face &&
-        wallCool <= 0 &&
-        !wall &&
-        height > 0.46 &&
-        (forward.dot(normal) < -0.22 || (sprint && planar(v) > 4)) &&
-        (!ground || move.lengthSq() > 0.1)
-      ) {
-        wall = { b, normal }
-        ground = false
-        perched = false
+      const intentional = move.dot(n) < -0.48 && (sprint || (!anchor && approach < -1.2))
+      if (face && wallCool <= 0 && !wall && height > 0.46 && intentional && !pull) {
+        wall = { b, normal: n }
+        ground = perched = false
         if (approach < -13) {
           shake = 0.12
           impact = 0.55
         }
         detach()
-        v.y = clamp(v.y * 0.36 - approach * 0.32, -4, 17)
+        v.y = clamp(v.y * 0.46 - approach * 0.32, -4, 17)
         fx('wall')
-        return
+        return false
       }
       if (approach < -12) {
-        shake = 0.1
+        shake = Math.min(0.16, -approach * 0.005)
+        catchPulse = 0.21
         fx('wall')
       }
       if (b.kind === 'car') {
-        const push = normal.x * b.vx + normal.z * b.vz
-        if (push > 0) v.addScaledVector(normal, push)
+        const push = n.x * b.vx + n.z * b.vz
+        if (push > 0) v.addScaledVector(n, push)
       }
+    })
+    if (p.y < floor) {
+      p.y = floor
+      ground = true
     }
+    if (wall) return
     if (ground) {
       if (pull) {
         ground = false
@@ -404,6 +498,27 @@ export function gameplay(world, hero, fx) {
     }
   }
   function climb(dt, fwd, move, x, z, sprint) {
+    if (wall.corner) {
+      const c = wall.corner
+      c.u = Math.min(1, c.u + dt / 0.105)
+      const angle = c.u * Math.PI * 0.5
+      wall.normal.copy(c.a).multiplyScalar(Math.cos(angle)).addScaledVector(c.b, Math.sin(angle))
+      p.copy(c.center).addScaledVector(wall.normal, 0.321)
+      v.copy(c.b)
+        .multiplyScalar(Math.cos(angle))
+        .addScaledVector(c.a, -Math.sin(angle))
+        .multiplyScalar(c.speed)
+      // Let a low ceiling or another wall override the ideal corner arc.
+      slide(beforeStep, p, floorBoxes, false, (_, normal) => {
+        v.addScaledVector(normal, -Math.min(0, v.dot(normal)))
+      })
+      c.center.y = p.y
+      if (c.u === 1) {
+        wall.corner = null
+        if (input.auto && lookTimer <= 0 && !input.aim) yaw += c.turn
+      }
+      return
+    }
     const { b, normal: n } = wall
     // Right on screen when the camera faces the wall.
     const tangent = V(n.z, 0, -n.x)
@@ -416,24 +531,51 @@ export function gameplay(world, hero, fx) {
     desired.y = vertical * (runWall ? 19 : 6.8)
     v.lerp(desired, 1 - Math.exp(-dt * 15))
     p.addScaledVector(v, dt)
-    if (p.y > b.y + 0.42) {
-      p.y = b.y + 1.04
-      p.addScaledVector(n, -0.95)
+    const axis = Math.abs(n.x) > 0.5 ? 'z' : 'x'
+    const sign = Math.sign(p[axis] - b[axis])
+    const edge = sign > 0 ? b[axis + '1'] : b[axis + '0']
+    if (p.y > b.y + 1.012) {
       v.addScaledVector(n, -8)
-      v.y = 4
+      v.y = Math.max(4, v.y * 0.35)
       vault = 0.38
       wall = null
       wallCool = 0.18
       fx('step')
-    } else if (
-      p.y <= floorHeight() ||
-      Math.abs(p.x - b.x) > b.w * 0.5 + 0.35 ||
-      Math.abs(p.z - b.z) > b.d * 0.5 + 0.35
-    ) {
-      p.y = Math.max(p.y, floorHeight())
+    } else if (p.y <= floorHeight()) {
+      p.y = floorHeight()
       wall = null
       wallCool = 0.16
+    } else if ((p[axis] - edge) * sign > 0) {
+      if (Math.abs(lateral) > 0.2) {
+        const next = V()
+        next[axis] = sign
+        p[axis] = edge
+        const center = p.clone().addScaledVector(n, -0.318)
+        wall.corner = {
+          center,
+          a: n.clone(),
+          b: next,
+          speed: planar(v),
+          turn: Math.atan2(next.z * n.x - next.x * n.z, n.dot(next)),
+          u: 0,
+        }
+      } else {
+        wall = null
+        wallCool = 0.16
+      }
     }
+    if (wall)
+      slide(beforeStep, p, floorBoxes, false, (ob, normal) => {
+        const a = normal.dot(v)
+        if (a < 0) v.addScaledVector(normal, -a)
+        if (ob !== b && normal.y > 0.6) {
+          wall = null
+          wallCool = 0.15
+          ground = true
+          support = ob
+        }
+      })
+    if (wall?.corner) wall.corner.center.y = p.y
   }
   // Resolve takeoff before the near lip. Choose a ballistic arc that clears
   // the far lip too, without teleporting or replacing horizontal momentum.
@@ -487,7 +629,14 @@ export function gameplay(world, hero, fx) {
     return !!(anchor && !pull && age > 0.33 && v.y > 4 && v.y < 22 && v.dot(fwd) > 16 && tension > 0)
   }
   function step(dt) {
+    beforeStep.copy(p)
+    renderPrev.copy(p)
     time += dt
+    if (time - lastMove > 3.5) chain = 0
+    wave = Math.max(0, wave - dt)
+    release = Math.max(0, release - dt)
+    catchPulse = Math.max(0, catchPulse - dt)
+    launchWindow = Math.max(0, launchWindow - dt)
     for (const b of world.traffic || []) {
       b.x += b.vx * dt
       b.z += b.vz * dt
@@ -510,7 +659,7 @@ export function gameplay(world, hero, fx) {
     landTime = Math.max(0, landTime - dt)
     shake *= Math.exp(-dt * 10)
     const k = input.keys,
-      held = input.hold
+      held = input.hold || input.fire
     const sprint = !!(k.ShiftLeft || k.ShiftRight)
     const x = clamp(+!!k.KeyD - +!!k.KeyA + input.x, -1, 1),
       z = clamp(+!!k.KeyW - +!!k.KeyS + input.z, -1, 1)
@@ -521,8 +670,34 @@ export function gameplay(world, hero, fx) {
     if (moving && !slings) {
       justStarted = perched = false
     }
+    if (input.wave && ground && !moving && !slings) {
+      wave = 1.5
+      justStarted = false
+      fx('flip')
+      world.greet?.(p, time)
+    }
+    if (moving) wave = 0
+    input.wave = false
+    if (
+      locked &&
+      (p.distanceTo(locked.point) < 2.2 ||
+        p.distanceTo(locked.point) > 118 ||
+        !visible(p, locked.point, boxes, locked.b) ||
+        locked.until < time)
+    )
+      locked = null
+    if (input.cycle) {
+      cycle = cycle === 1 ? -1 : 1
+      const pick = query(fwd, cycle * 2, 'web', true)
+      if (pick) locked = { ...pick, until: time + 1.4 }
+      input.cycle = false
+    }
+    const overhead = ground && floorBoxes.some((b) => b.base > p.y && gap(p, b, wallCheck) < 0)
+    const low = ground && !slings && !!k.KeyC
+    crouch = low || overhead
+    sliding = crouch && planar(v) > 6
     bank = damp(bank, x, 6, dt)
-    if (input.action && !slings) context(fwd)
+    if (input.action && !slings && !overhead) context(fwd)
     input.action = false
     if (slings) {
       load = Math.min(1, load + dt / 1.1)
@@ -533,15 +708,16 @@ export function gameplay(world, hero, fx) {
       if (!held && anchor && !pull) {
         if (cleanRelease(fwd)) {
           perfect = 0.6
-          signal('Salida perfecta')
+          score('Salida perfecta')
           fx('perfect')
         }
         detach()
       }
-      if (k.Space && (ground || wall)) charge = Math.min(1, charge + dt)
-      if (input.jump || (!k.Space && charge > 0 && jumpBuffer <= 0)) jumpBuffer = 0.105
+      if (k.KeyC && (ground || wall)) charge = Math.min(1, charge + dt)
+      else if (!input.jump) charge = 0
+      if (input.jump) jumpBuffer = 0.125
       if (jumpBuffer > 0) {
-        if (ground || wall || coyote > 0 || anchor) {
+        if ((ground || wall || coyote > 0 || anchor) && !overhead) {
           jump(move, fwd)
           jumpBuffer = 0
         } else {
@@ -551,39 +727,58 @@ export function gameplay(world, hero, fx) {
       }
       // A quick jump and a cast may arrive between the same two frames.
       // Apply takeoff first so the jump cannot release the newly fired web.
-      if (held && !pressed && !pull) {
+      if (held && (!pressed || input.fire) && !pull && !overhead) {
         connect(query(fwd, x, 'web'), false, fwd)
         if (anchor) jumpBuffer = 0
       }
       if (input.trick && !ground && !wall && !anchor && !flip && p.y > 2) {
         flip = 0.62
         trick = Math.abs(x) > 0.3 ? Math.sign(x) : z < -0.3 ? 2 : 0
-        signal(trick === 2 ? 'Mortal atrás' : trick ? 'Giro lateral' : 'Mortal adelante', 0.56)
+        score(trick === 2 ? 'Mortal atrás' : trick ? 'Giro lateral' : 'Mortal adelante', 0.56)
         fx('flip')
       }
     }
     input.zip = input.jump = input.trick = false
-    pressed = held
+    pressed = !!input.hold
+    input.fire = false
     diving = !!(k.ControlLeft || k.ControlRight) && !ground && !anchor && !wall && !flip
-    anticipateVault(sprint, move)
-    const prevY = p.y
+    const soaring = !!k.KeyX && !diving && !anchor && !ground && !wall && !flip && !vault
+    if (soaring && !glide) fx('flip')
+    glide = soaring
+    if (!crouch) anticipateVault(sprint, move)
     if (wall) climb(dt, fwd, move, x, z, sprint)
     else if (pull) {
       zipStep(dt)
-      if (!wall && !perched) collide(dt, fwd, move, sprint, prevY)
+      if (!wall && !perched) collide(move, sprint)
     } else {
       if (ground) {
         if (support?.kind === 'car') {
           p.x += support.vx * dt
           p.z += support.vz * dt
         }
-        const target = slings ? 0 : sprint ? 15 : input.z > 0.65 ? 9 : 5.5
-        const damping = roll ? 1.1 : planar(v) > 16 ? 3.4 : 15
-        v.lerp(move.multiplyScalar(target), 1 - Math.exp(-dt * damping))
+        const target = slings ? 0 : crouch ? 2.2 : sprint ? 15 : input.z > 0.65 ? 9 : 5.5
+        const opposite = move.dot(v) < -1
+        const damping = sliding
+          ? 1.04
+          : roll
+            ? 1.1
+            : planar(v) > 16
+              ? 3.4
+              : opposite
+                ? 22
+                : !moving
+                  ? 16
+                  : sprint
+                    ? 10
+                    : 18
+        brake = damp(brake, !moving || opposite ? clamp(planar(v) / 6, 0, 1) : 0, 14, dt)
+        v.lerp(move.clone().multiplyScalar(target), 1 - Math.exp(-dt * damping))
         p.addScaledVector(v, dt)
+        p.y -= 0.001
       } else {
         const speed = planar(v)
-        const steer = x * dt * (anchor ? 0.84 : 0.7)
+        brake = 0
+        const steer = x * dt * (glide ? 1.48 : anchor && sprint ? 1.39 : anchor ? 0.84 : 0.85)
         if (speed > 8 && x) {
           v.applyAxisAngle(UP, -steer)
           if (input.auto && lookTimer <= 0 && !input.aim) yaw += steer * 0.68
@@ -597,7 +792,17 @@ export function gameplay(world, hero, fx) {
         force.copy(move).multiplyScalar(anchor ? 12 : 9)
         // Cap the player's ability to pump at high speeds, never the existing momentum.
         if (speed > 40 && force.dot(v) > 0) force.multiplyScalar(clamp((56 - speed) / 16, 0, 1))
-        force.y = v.y < -86 ? 0 : diving ? -57 : -25
+        force.y = (diving ? -57 : -25) + Math.max(0, -v.y - 38) ** 2 * 0.016
+        if (glide) {
+          // Lift exchanges descent for forward travel. Bound total work by
+          // available gravitational power so pumping cannot gain altitude.
+          const sink = 5.1 + clamp(pitch * 15, -2, 19) + Math.max(0, 15 - speed)
+          const lift = clamp(25 + (-sink - v.y) * 3, 0, 74)
+          const glideDir = speed > 1 ? V(v.x, 0, v.z).normalize() : fwd
+          const drive = clamp((-v.y * lift) / Math.max(5, speed), -36, 36) - 0.0048 * speed * speed
+          force.copy(glideDir).multiplyScalar(drive)
+          force.y = -25 + lift
+        }
         if (takeoff) {
           takeoff = Math.max(0, takeoff - dt)
           if (!takeoff) rope = p.distanceTo(anchor)
@@ -619,6 +824,7 @@ export function gameplay(world, hero, fx) {
         tension = integrate(p, v, force, dt, takeoff ? null : pivot || anchor, activeLength, winch)
         if (anchor) {
           if (tension > 20 && old === 0 && age > 0.1) {
+            catchPulse = 0.32
             shake = 0.055
             fx('taut')
           }
@@ -629,7 +835,7 @@ export function gameplay(world, hero, fx) {
         }
       }
       if (anchor && !takeoff) freePosition.copy(p)
-      collide(dt, fwd, move, sprint, prevY)
+      collide(move, sprint)
       if (anchor && !takeoff && !freePosition.equals(p)) constrainContact()
     }
     if (Math.abs(p.x) > 481 || Math.abs(p.z) > 577) {
@@ -646,7 +852,9 @@ export function gameplay(world, hero, fx) {
       yaw = bearing(v)
     }
     if ((ground || wall) && v.length() > 1 && !roll) {
-      stepCycle += (v.length() * dt) / (sprint ? 2.7 : 1.62)
+      const step = (v.length() * dt) / (wall ? 1.78 : 1.42 + clamp((v.length() - 4) / 11, 0, 1) * 1.25)
+      gait = (gait + step * 0.5) % 1
+      stepCycle += step
       if (stepCycle >= 1) {
         stepCycle %= 1
         fx('step')
@@ -678,6 +886,9 @@ export function gameplay(world, hero, fx) {
     const direction = fwd.clone().multiplyScalar(Math.cos(pitch))
     direction.y = -Math.sin(pitch)
     const target = p.clone()
+    const cinema = input.intensity * (1 - aimBlend) * (1 - perch)
+    target.addScaledVector(right, cinema * clamp(v.dot(right) * 0.042, -0.6, 0.6))
+    target.y += cinema * (clamp(v.y * 0.021, -0.84, 0.39) + (glide ? 0.28 : 0))
     target.y += 0.39 - 0.68 * perch - 0.19 * impact
     target.addScaledVector(right, 0.48 * perch + 0.22 * bank * +!ground + 0.59 * aimBlend)
     const origin = p.clone()
@@ -687,7 +898,13 @@ export function gameplay(world, hero, fx) {
     for (const b of floorBoxes) max = Math.min(max, cast(origin, offset, b, 0.13))
     target.copy(origin).addScaledVector(offset, Math.max(0, max - 0.012))
     const dist = T.MathUtils.lerp(
-      (ground || wall ? 3.85 : 3.15) + factor * 0.53 - 1.51 * perch + 0.38 * load,
+      ((ground ? 3.85 : wall ? 4.18 : 3.38) +
+        factor * 0.96 -
+        1.51 * perch +
+        0.38 * load +
+        (flip ? 0.55 : 0) +
+        (glide ? 0.9 : 0)) *
+        input.distance,
       2.12,
       aimBlend,
     )
@@ -695,10 +912,17 @@ export function gameplay(world, hero, fx) {
       .clone()
       .multiplyScalar(-dist)
       .addScaledVector(right, 0.66 * perch)
+    const sideBoom =
+      wall && input.auto && !input.aim && lookTimer <= 0
+        ? wall.normal.clone().multiplyScalar(Math.max(0, 2.55 - delta.dot(wall.normal)))
+        : V()
+    wallOut.lerp(sideBoom, 1 - Math.exp(-dt * 12))
+    if (!input.aim && lookTimer <= 0) delta.add(wallOut)
     delta.y += 0.35 * (1 - aimBlend)
     max = 1
     for (const b of floorBoxes) max = Math.min(max, cast(target, delta, b, 0.14))
-    delta.multiplyScalar(Math.max(0.045, max - 0.018))
+    boom = snap && dt === 0 && time === 0 ? max : Math.min(max, damp(boom, max, 4.8, dt))
+    delta.multiplyScalar(Math.max(0.045, boom - 0.018))
     const pos = target.clone().add(delta)
     pos.y = Math.max(pos.y, 0.45)
     if (snap || max < 1 || input.aim) camera.position.copy(pos)
@@ -713,8 +937,9 @@ export function gameplay(world, hero, fx) {
       if (t < 1) back.multiplyScalar(Math.max(0.03, t - 0.018))
     }
     camera.position.copy(target).add(back)
-    const kick = input.effects && !input.aim ? shake : 0
-    const wide = 57 + factor * 17 + (pull ? 9 : 0) + Math.max(0, perfect) * 7 - 7 * load - 3 * perch
+    const kick = input.effects && !input.aim ? shake * cinema : 0
+    const wide =
+      57 + cinema * (factor * 17 + (pull ? 9 : 0) + Math.max(0, perfect) * 7) - 7 * load - 3 * perch
     camera.fov = damp(camera.fov, input.aim ? 44 : wide, input.aim ? 15 : 6, dt)
     camera.updateProjectionMatrix()
     const focus = target.addScaledVector(fwd, 0.89)
@@ -727,7 +952,7 @@ export function gameplay(world, hero, fx) {
       6,
       dt,
     )
-    camera.rotateZ(camRoll + kick * 0.09 * Math.sin(57 * time))
+    camera.rotateZ(camRoll * cinema + kick * 0.09 * Math.sin(57 * time))
     camera.updateMatrixWorld()
   }
   function state() {
@@ -736,6 +961,20 @@ export function gameplay(world, hero, fx) {
       v,
       time,
       ground,
+      glide,
+      sliding,
+      crouch,
+      release,
+      catchPulse,
+      chain,
+      gait,
+      brake,
+      wave,
+      launchWindow,
+      nearGround,
+      contacts: floorBoxes,
+      preview: locked || preview,
+      locked,
       wall,
       runWall,
       feedback: notice > 0 ? feedback : '',
@@ -783,11 +1022,20 @@ export function gameplay(world, hero, fx) {
     p,
     v,
     reset,
+    visit(x, y, z, angle) {
+      reset(true)
+      p.set(x, y, z)
+      yaw = facing = angle
+      renderPrev.copy(p)
+      refreshArea()
+      boom = 1
+      updateCamera(0, true)
+    },
     street() {
       reset(true)
     },
     cancel() {
-      input.hold = input.aim = false
+      input.hold = input.fire = input.wave = input.cycle = input.aim = false
       slings = null
       jumpBuffer = charge = load = 0
       pressed = false
@@ -806,14 +1054,47 @@ export function gameplay(world, hero, fx) {
       if (manual || input.aim) lookTimer = 1.45
       input.mx = input.my = 0
       refreshArea()
+      if (manual) {
+        locked = null
+        previewTime = 0
+      }
       if (manual || input.aim) updateCamera(0, true)
-      aimHit = input.aim ? precise(camera, p, boxes) : null
+      aimHit = input.aim ? locked || exact() : null
       post = findPerch(p, dir(yaw), boxes)
-      const count = Math.max(1, Math.ceil(dt * 120))
-      for (let i = 0; i < count; i++) step(dt / count)
+      carry += Math.min(0.2, dt)
+      while (carry >= H - 1e-9) {
+        step(H)
+        carry -= H
+      }
+      nearGround = p.y - floorHeight()
+      for (const b of floorBoxes)
+        if (b.y <= p.y && p.x >= b.x0 && p.x <= b.x1 && p.z >= b.z0 && p.z <= b.z1)
+          nearGround = Math.min(nearGround, p.y - b.y - 1.01)
       updateCamera(dt)
-      if (input.aim || !input.assist) aimHit = precise(camera, p, boxes)
-      mode = animate(state(), dt)
+      if (input.aim || !input.assist) aimHit = locked || exact()
+      if (!anchor && !input.aim && input.assist && time >= previewTime) {
+        preview = query(dir(yaw), +!!k.KeyD - +!!k.KeyA, 'web')
+        previewTime = time + 0.095
+      }
+      const snap = ground || wall || input.aim || anchor || p.distanceToSquared(renderPrev) > 2.5
+      visual.copy(p)
+      if (!snap) visual.lerp(renderPrev, 1 - clamp(carry / H, 0, 1))
+      if (wall && world.pick && !wall.corner) {
+        const n = wall.normal
+        const direction = v.clone().normalize()
+        let relief = 0
+        for (const lead of [-0.22, 0, 0.22, 0.48]) {
+          const origin = p.clone().addScaledVector(n, 0.57).addScaledVector(direction, lead)
+          const trim = world.pick(origin, n.clone().multiplyScalar(-0.92), p)
+          if (trim && trim.normal.dot(n) > 0.9) {
+            const depth = trim.point.clone().sub(p).dot(n) + 0.318
+            relief = Math.max(relief, depth * (1 - Math.abs(lead) * 0.8))
+          }
+        }
+        wall.relief = damp(wall.relief || 0, Math.min(relief, 0.55), 28, dt)
+        visual.addScaledVector(n, wall.relief)
+      }
+      mode = animate({ ...state(), p: visual }, dt)
       world.update(camera, p, time)
     },
   }

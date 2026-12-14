@@ -1,0 +1,265 @@
+import * as T from 'three'
+// All signs are typeset locally, including the large paintings on the avenue.
+function sign(scene, x, y, z, w, h, text, sub, fg, bg, angle = -Math.PI / 2, poster = false) {
+  if (typeof document === 'undefined') return
+  const c = document.createElement('canvas')
+  c.width = poster ? 512 : 1024
+  c.height = poster ? 1024 : 256
+  const g = c.getContext('2d')
+  g.fillStyle = bg
+  g.fillRect(0, 0, c.width, c.height)
+  g.strokeStyle = fg
+  g.lineWidth = 3
+  g.strokeRect(12, 12, c.width - 24, c.height - 24)
+  g.fillStyle = fg
+  g.textAlign = 'center'
+  if (poster) {
+    g.beginPath()
+    g.arc(256, 380, 196, 0, Math.PI * 2)
+    g.fill()
+    for (let i = 0; i < 14; i++) {
+      g.fillStyle = i % 2 ? bg : fg
+      g.beginPath()
+      g.moveTo(14, 582 + i * 15)
+      g.lineTo(498, 289 + i * 27)
+      g.lineTo(498, 240 + i * 27)
+      g.closePath()
+      g.fill()
+    }
+    g.fillStyle = fg
+    g.font = '800 106px sans-serif'
+    g.fillText(text, 256, 862, 470)
+    g.font = 'bold 34px sans-serif'
+    g.fillText(sub, 256, 941, 452)
+  } else {
+    g.font = 'bold 125px Georgia,serif'
+    g.fillText(text, 512, 142, 945)
+    g.font = 'bold 38px sans-serif'
+    g.fillText(sub, 512, 208, 935)
+  }
+  const tex = new T.CanvasTexture(c)
+  tex.colorSpace = T.SRGBColorSpace
+  tex.anisotropy = 4
+  const mesh = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map: tex }))
+  mesh.rotation.y = angle
+  mesh.position.set(x, y, z)
+  scene.add(mesh)
+}
+export function districts(scene, buildings, add, solid, lit, greens, ambient, wood) {
+  const metal = 0x213036,
+    oak = 0xa5653a,
+    brass = 0xd09850,
+    light = 0xffd898
+  function block(x, y, z, w, h, d, color) {
+    add(x, y, z, w, h, d, color)
+    solid(x, z, w, d, y - h / 2, y + h / 2)
+  }
+  const b = buildings.find((o) => o.x === 26.15 && o.z === 29.2),
+    X = b.x0
+  const room = { x: (X + 25) / 2, z: 30, d: 16, w: 25 - X }
+  block(25.2, 2.55, 30, 0.4, 5.1, 16, 0x714633)
+  for (const z of [22, 38]) block(room.x, 2.48, z, room.w, 5, 0.24, 0x878076)
+  add(room.x, 0.236, 30, room.w, 0.088, 16, 0x986c51)
+  for (let j = 0; j < 28; j++) add(X + 0.21 + j * 0.4, 0.282, 30, 0.016, 0.005, 16, 0x49382a)
+  add(room.x, 4.78, 30, room.w, 0.18, 16, 0x4b3930)
+  for (const [l, r] of [
+    [b.z0, 22],
+    [38, b.z1],
+  ])
+    block(b.x, 2.47, (l + r) / 2, b.w, 4.94, r - l, 0x584643)
+  block((25 + b.x1) / 2, 2.47, 30, b.x1 - 25, 4.94, 16, 0x4c4248)
+  block(X, 4.12, 30, 0.5, 1.63, 16, metal)
+  for (let i = 0; i < 16; i++) {
+    const z = 22.5 + i
+    add(X - 0.96, 3.44, z, 2.35, 0.14, 1, i % 2 ? 0x225758 : 0xdfcfaa)
+    add(X - 2.11, 3.31, z, 0.085, 0.27, 1, i % 2 ? 0x234747 : 0xe3d7bd)
+  }
+  sign(
+    scene,
+    X - 0.261,
+    4.11,
+    30,
+    6.4,
+    1.39,
+    'P O R T I C O',
+    'C O F F E E     &     B A K E S',
+    '#ffe0a1',
+    '#122a30',
+  )
+  sign(
+    scene,
+    24.93,
+    3.03,
+    30,
+    6.4,
+    1.72,
+    'P O R T I C O',
+    'E S P R E S S O       •       N E W   Y O R K',
+    '#ffdc90',
+    '#16292b',
+  )
+  sign(
+    scene,
+    X - 0.03,
+    2.7,
+    20,
+    2.22,
+    4.13,
+    'JAZZ',
+    'FRIDAYS   /   8 PM',
+    '#f4ae5a',
+    '#3e2136',
+    -Math.PI / 2,
+    true,
+  )
+  sign(scene, X - 1.32, 2.68, 24.2, 1.26, 1.39, 'CAFÉ', 'P O R T I C O', '#342120', '#ffdb95', 0)
+  for (let z = 22; z <= 38; z += 2) {
+    if (z !== 30) block(X, 1.89, z, 0.21, 3.4, 0.19, metal)
+    if (z < 38 && z !== 28 && z !== 30) {
+      block(X, 0.58, z + 1, 0.23, 0.69, 2, 0x1f4849)
+      add(X, 2.92, z + 1, 0.19, 0.07, 2, brass)
+    }
+  }
+  if (typeof document !== 'undefined') {
+    const pane = new T.MeshPhysicalMaterial({
+      color: 0x89becb,
+      roughness: 0.23,
+      opacity: 0.19,
+      transparent: true,
+      side: T.DoubleSide,
+      depthWrite: false,
+    })
+    for (const z of [25, 35]) {
+      const window = new T.Mesh(new T.PlaneGeometry(6, 2.43), pane)
+      window.rotation.y = -Math.PI / 2
+      window.position.set(X, 2.12, z)
+      scene.add(window)
+      solid(X, z, 0.06, 6, 0.89, 3.36)
+    }
+    const glow = new T.PointLight(0xffb862, 36, 10, 1.8)
+    glow.name = 'pendants'
+    glow.position.set(21, 3.65, 30)
+    scene.add(glow)
+  }
+  block(22.1, 0.775, 30, 1.12, 1.03, 10, 0x29524c)
+  add(22.1, 1.292, 30, 1.27, 0.09, 10.22, 0xcbb08a)
+  for (let i = 0; i < 40; i++) add(21.52, 0.78, 25.14 + 0.25 * i, 0.055, 0.88, 0.037, brass)
+  for (const z of [26, 34]) {
+    for (let j = 0; j < 4; j++) {
+      add(24.58, 1.12 + 0.59 * j, z, 0.86, 0.09, 2.7, oak)
+      for (let k = 0; k < 9; k++)
+        wood.push([
+          24.43,
+          1.33 + 0.59 * j,
+          z - 1.17 + 0.291 * k,
+          0.098,
+          0.32,
+          0.098,
+          [brass, metal, 0xc1683b][(j + k) % 3],
+        ])
+    }
+  }
+  for (const z of [27, 31.8]) {
+    add(22.08, 1.65, z, 0.68, 0.68, 1.46, 0x413d43)
+    add(21.73, 1.87, z, 0.16, 0.22, 1.42, 0xb6b5a6)
+    for (let i = -1; i <= 1; i++) wood.push([21.69, 1.4, z + i * 0.33, 0.075, 0.135, 0.075, 0xe6d9be])
+  }
+  for (const z of [24, 27, 33.4, 36.4])
+    for (const x of [16.1, 19.5]) {
+      wood.push(
+        [x, 0.97, z, 0.73, 0.11, 0.73, oak],
+        [x, 0.61, z, 0.085, 0.69, 0.085, metal],
+        [x, 0.34, z, 0.4, 0.09, 0.4, metal],
+        [x, 1.1, z, 0.08, 0.16, 0.08, 0xf1dfa7],
+      )
+      solid(x, z, 1.12, 1.12, 0.28, 1.03)
+      for (const k of [-1, 1]) {
+        block(x, 0.69, z + k * 0.99, 0.54, 0.12, 0.51, oak)
+        add(x, 0.44, z + k * 0.99, 0.22, 0.47, 0.26, metal)
+        block(x, 1, z + k * 1.2, 0.54, 0.55, 0.08, 0x304b45)
+      }
+      ambient.push([x, 0.292, z, 3, 1, 3.67, 0xffffff])
+      wood.push([x, 4.04, z, 0.022, 1.35, 0.022, metal], [x, 3.45, z, 0.31, 0.24, 0.31, metal])
+      lit.push([x, 3.3, z, 0.41, 0.09, 0.41, light])
+    }
+  for (const z of [22.8, 37.2]) {
+    const x = 14.6
+    block(x, 0.58, z, 0.78, 0.6, 0.72, 0xb06546)
+    for (let i = 0; i < 7; i++)
+      greens.push([
+        x + 0.28 * Math.cos(i),
+        1.15 + i * 0.11,
+        z + 0.29 * Math.sin(i),
+        0.29,
+        0.38,
+        0.31,
+        0x557532,
+        i,
+      ])
+  }
+  // Loading bays with a one-metre passage below the striped barrier.
+  for (const side of [-1, 1]) block(170 + 1.84 * side, 0.91, 34, 0.18, 1.42, 0.23, metal)
+  block(170, 1.54, 34, 3.82, 0.27, 0.18, 0xeabc51)
+  for (let i = -4; i <= 4; i++) add(170 + 0.4 * i, 1.54, 34, 0.2, 0.28, 0.19, metal)
+  // Towers in the west have sawtooth parapets, the east has stepped fins
+  // and suspended lights. Each playable terrace has a supporting collider.
+  for (const [i, o] of buildings.entries()) {
+    if (o.base || o.y < 25) continue
+    const { x, y, z, w, d, x0, z1 } = o
+    if (x < -90 && i % 2) {
+      for (let k = 0; k < 5; k++) {
+        const a = x - w * 0.41 + k * w * 0.205,
+          h = 1.3 + (k % 2) * 1.86
+        block(a, y + h / 2, z1 - 0.7, w * 0.151, h, 1.42, 0x7b4436)
+        add(a, y + h, z1 - 0.71, w * 0.16, 0.19, 1.61, 0xaaa59a)
+      }
+    }
+    if (x > 120 && i % 3 === 1) {
+      for (let k = -2; k <= 2; k++) {
+        const top = y + 15 - Math.abs(k) * 5
+        const zz = z + k * d * 0.184
+        block(x0 - 0.37, (top + 7) / 2, zz, 1.15, top - 7, 1.34, 0x3e5864)
+        lit.push([x0 - 0.96, top - 12, zz, 0.077, 24, 0.3, 0x93edfc])
+      }
+    }
+    if (i % 6 === 0 && o.y > 40) {
+      block(x0 - 1.41, y - 8, z, 2.82, 0.34, 9, 0x484649)
+      for (const k of [-1, 1]) {
+        block(x0 - 1.45, y - 7.51, z + k * 4.05, 2.8, 0.72, 0.72, 0x984933)
+        greens.push([x0 - 1.48, y - 6.86, z + k * 4.05, 1.32, 0.72, 0.61, 0x547539, k])
+      }
+    }
+  }
+  const art = [
+    ['JAZZ', '09   /   THE HALL', '#ffc36d', '#562432'],
+    ['FORM', 'GALLERY   •   58 ST', '#95eee7', '#143449'],
+    ['NOIR', 'MIDNIGHT   CINEMA', '#f09b8e', '#212235'],
+  ]
+  for (const [i, o] of buildings.filter((b) => Math.abs(b.x) < 30 && b.y > 40 && b.base < 7).entries()) {
+    if (i % 2) continue
+    const side = o.x < 0 ? 1 : -1
+    const x = o.x + side * (o.w / 2 + 0.67)
+    add(x, 19.5, o.z, 0.19, 19, 8.95, metal)
+    sign(scene, x + 0.105 * side, 19.5, o.z, 8.7, 18.74, ...art[i % 3], (side * Math.PI) / 2, true)
+  }
+  // Pavilion and seating around the park crossing
+  for (const [x, z] of [
+    [-40, -144],
+    [200, 48],
+  ]) {
+    solid(x, z, 55, 69, 0.2, 0.38, 'lawn')
+    for (const s of [-1, 1])
+      for (const k of [-1, 1]) {
+        block(x + 8 * s, 0.72, z + 7 * k, 4, 0.71, 1.32, 0xc3b297)
+        for (let j = -1; j <= 1; j++)
+          greens.push([x + 8 * s + j, 1.37, z + 7 * k, 0.72, 0.89, 0.7, 0x667e35, j])
+      }
+    for (let k = 0; k < 7; k++) {
+      const y = 8 + 3 * Math.sin(k * 0.5236)
+      block(x + 12 + k * 1.53, y * 0.5, z - 17, 0.41, y, 0.36, brass)
+      block(x + 12 + k * 1.53, y * 0.5, z - 9, 0.41, y, 0.36, brass)
+      block(x + 12 + k * 1.53, y, z - 13, 0.49, 0.38, 8.42, brass)
+    }
+  }
+  return room
+}

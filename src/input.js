@@ -3,7 +3,7 @@ const labels = {
   KeyA: 'Izquierda',
   KeyS: 'Retroceder · Bajar',
   KeyD: 'Derecha',
-  Space: 'Saltar · Mantener para cargar',
+  Space: 'Saltar · Impulso de red',
   Mouse0: 'Sujetar telaraña',
   Mouse2: 'Apuntar con precisión',
   KeyQ: 'Tirón al objetivo',
@@ -11,6 +11,11 @@ const labels = {
   ControlLeft: 'Picado',
   KeyE: 'Poste · Soltar pared · Catapulta',
   KeyF: 'Acrobacia en vuelo',
+  KeyC: 'Agacharse · Cargar salto · Deslizar',
+  KeyX: 'Desplegar alas en vuelo',
+  KeyB: 'Cambiar anclaje',
+  KeyV: 'Saludar',
+  KeyH: 'Fotografía',
   KeyT: 'Contrarreloj',
   KeyG: 'Bajar a la calle',
   KeyR: 'Volver al mirador',
@@ -32,16 +37,23 @@ export function controls() {
     pending = null
   try {
     const saved = JSON.parse(localStorage.getItem(key))
-    if (
-      saved &&
-      Object.keys(mapping).every(
-        (k) =>
-          typeof saved[k] === 'string' &&
-          /^(Key[A-Z]|Digit[0-9]|Mouse[012]|Space|ShiftLeft|ControlLeft)$/.test(saved[k]),
-      ) &&
-      new Set(Object.values(saved)).size === Object.keys(mapping).length
-    )
-      mapping = saved
+    if (saved) {
+      const free = Object.keys(mapping).filter((k) => saved[k] && !Object.values(saved).includes(k))
+      for (const k of Object.keys(mapping)) {
+        const code = saved[k]
+        if (
+          typeof code === 'string' &&
+          /^(Key[A-OQ-Z]|Digit[0-9]|Mouse[012]|Space|ShiftLeft|ControlLeft)$/.test(code)
+        )
+          mapping[k] = code
+        else if (Object.values(saved).includes(k)) mapping[k] = free.shift()
+      }
+      if (
+        new Set(Object.values(mapping)).size !== Object.keys(mapping).length ||
+        Object.values(mapping).includes(undefined)
+      )
+        mapping = defaults()
+    }
   } catch {}
   function save() {
     try {
@@ -106,8 +118,11 @@ export function press(input, code, down) {
   input.keys[code] = down
   if (code === 'Mouse0') input.hold = down
   if (code === 'Mouse2') input.aim = down
-  if (code === 'Space' && previous && !down) input.jump = true
   if (!down || previous) return
+  if (code === 'Space') input.jump = true
+  if (code === 'KeyB') input.cycle = true
+  if (code === 'KeyV') input.wave = true
+  if (code === 'Mouse0') input.fire = true
   if (code === 'KeyQ') input.zip = true
   if (code === 'KeyF') input.trick = true
   if (code === 'KeyE') input.action = true

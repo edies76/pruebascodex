@@ -3,7 +3,7 @@ import data from '../art/athlete.json' with { type: 'json' }
 
 // A continuous mesh. Each branch is resolved in pelvis space so the hands and
 // feet can follow either an animation clip or a world-space contact point.
-export function suit(parent, material) {
+export function suit(parent, material, tailor) {
   const g = new T.BufferGeometry()
   g.setAttribute(
     'position',
@@ -20,7 +20,24 @@ export function suit(parent, material) {
       4,
     ),
   )
+  // Small bilateral bind-space corrections around clavicles, waist and thigh.
+  const vertex = g.attributes.position
+  for (let i = 0; i < vertex.count; i++) {
+    const x = vertex.getX(i),
+      y = vertex.getY(i),
+      z = vertex.getZ(i)
+    const region = (a, b, s, t) => Math.exp(-(((Math.abs(x) - a) / s) ** 2 + ((y - b) / t) ** 2))
+    const chest = region(0.102, 0.366, 0.092, 0.089),
+      thigh = region(0.15, -0.264, 0.1, 0.168)
+    vertex.setXYZ(
+      i,
+      x * (1 + 0.036 * region(0.23, 0.443, 0.065, 0.085) - 0.045 * region(0.14, 0.147, 0.08, 0.1)),
+      y,
+      z * (1 + 0.093 * chest + 0.069 * thigh),
+    )
+  }
   g.setIndex(data.t)
+  tailor?.(g)
   g.computeVertexNormals()
   const skin = new T.SkinnedMesh(g, material)
   const rest = data.bind.map((p) => new T.Vector3(...p))
@@ -36,8 +53,8 @@ export function suit(parent, material) {
   const real = bones.map((b) => b.quaternion)
   const dual = bones.map(() => new T.Quaternion())
   const shift = new T.Vector3()
-  material.uniforms.jointQ = { value: real }
-  material.uniforms.jointD = { value: dual }
+  if (material.uniforms) material.uniforms.jointQ = { value: real }
+  if (material.uniforms) material.uniforms.jointD = { value: dual }
   const skeleton = new T.Skeleton(bones)
   skin.bind(skeleton)
   skin.normalizeSkinWeights()
@@ -75,7 +92,7 @@ export function suit(parent, material) {
         .add(palm.position)
       bones[i + 3].quaternion
         .copy(bones[i + 2].quaternion)
-        .multiply(align.setFromAxisAngle(curlAxis, 0.72 * grip))
+        .multiply(align.setFromAxisAngle(curlAxis, 0.88 * grip))
       orient(
         i + 4,
         rest[i + 4].clone().applyQuaternion(pelvis.quaternion),

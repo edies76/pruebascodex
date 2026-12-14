@@ -1,72 +1,62 @@
-# Spider-Man · Horizonte 3.0
+# Spider-Man · Horizonte 4.0
 
-Juego de exploración urbana en tercera persona. Toma impulso desde un mirador, elige dónde enganchar la telaraña y recorre una isla inspirada en Manhattan. Proyecto de aficionados sin afiliación oficial.
+Salta desde el mirador y cruza la ciudad a tu ritmo. Hay una contrarreloj opcional, tres vestíbulos y una cafetería abierta junto a la avenida. Proyecto de aficionados sin afiliación oficial.
 
-![Balanceo con una mano por la avenida](docs/avenida.jpg)
+![Planeo desde el mirador](docs/planeo.jpg)
 
-## Jugar
+[Descargar el proyecto](https://github.com/edies76/pruebascodex/archive/refs/heads/main.zip) · [Ver partida en vídeo](https://raw.githubusercontent.com/edies76/pruebascodex/main/docs/recorrido.mp4) · [Pruebas y rendimiento](docs/pruebas.md)
 
-[Descarga el proyecto](https://github.com/edies76/pruebascodex/archive/refs/heads/main.zip), extrae el ZIP y abre **`dist/index.html`** en un navegador con WebGL 2 y aceleración gráfica. Ese HTML incluye el juego, las texturas, los modelos, el audio sintetizado y las fuentes. Puedes copiarlo por separado y jugar sin conexión. El archivo `index.html` de la raíz es la plantilla de desarrollo.
+Descomprime el ZIP y abre **`dist/index.html`** en un navegador con WebGL 2. Puedes copiar ese único HTML para jugar sin conexión. El `index.html` de la raíz es la plantilla. Si tu navegador restringe los archivos locales, ejecuta `npm start` con Node.js desde el proyecto y abre http://localhost:3000/.
 
-Si tu navegador bloquea los archivos locales, ejecuta `npm start` desde la carpeta del proyecto con Node.js y abre http://localhost:3000/. En la versión servida puedes guardar una copia desde **Ajustes → Descargar juego**.
+## Cinco minutos en el aire
 
-## Tres recorridos para empezar
+1. Desde el mirador, pulsa **Espacio**. Mantén el clic izquierdo cuando empieces a caer. Inclínate con W y corrige la deriva con A y D. La barra azul indica tensión. La cuerda floja deja que sigas en caída libre.
+2. Al subir, suelta el clic para salir con la velocidad de la trayectoria. Prueba después **Espacio con la red tensa**. Mantén S si quieres ganar altura. El impulso es mayor al acertar con la ventana de salida.
+3. Gana velocidad en picado con Ctrl, suéltalo y mantén **X** para planear. Apunta hacia abajo para acelerar a costa de altura. Una nueva red interrumpe el planeo. Enganchar la cuerda en un picado convierte parte de la caída en velocidad tangencial.
+4. Vuelve con R. Mantén el botón derecho y mira hacia la izquierda y abajo. Cuando veas *Azotea*, pulsa Q. Para un rebote, salta justo antes o después de llegar. Sobre una fachada, mantén Mayús y W para correr y sigue hasta la esquina.
+5. Pulsa P para ir al **Parque del Este**. Corre con W y Mayús. Mantén C unos metros antes de la barrera amarilla para pasar por debajo. Desde el menú de pausa también puedes visitar el Distrito de las Artes y entrar al **Café Pórtico**.
 
-1. **La avenida.** Mantén el clic izquierdo desde el mirador. Inclínate hacia delante con W. Observa cómo se tensa la red y suéltala cuando empieces a subir. Apunta al otro lado de la avenida y vuelve a pulsar en la caída. Cada pulsación lanza una sola red. Usa A y D para compensar la deriva.
-2. **De una azotea a otra.** Mantén el clic derecho y mira hacia abajo a la izquierda desde el mirador. Busca la indicación *Azotea* y pulsa Q. Para volver a ganar altura, apunta a una fachada, tira hacia ella y trepa con W. Salta desde la pared con Espacio.
-3. **A ras de calle.** Pulsa G y corre hacia el banco con Mayús y W para superarlo. Vuelve con G, mira hacia la farola marcada y pulsa E. Salta desde el poste o lánzate con una red. R te devuelve al mirador.
-
-| Anclaje alto para balancearse | Punto de llegada en una cubierta |
+| En tensión | Carrera de pared |
 | --- | --- |
-| ![Mira sobre una fachada](docs/mira.jpg) | ![Mira sobre la azotea](docs/azotea.jpg) |
+| ![Balanceo](docs/avenida.jpg) | ![Fachada](docs/pared.jpg) |
+| Avenida | Café Pórtico |
+| ![Calle](docs/calle.jpg) | ![Interior del café](docs/cafe.jpg) |
 
 ## Controles predeterminados
 
 | Entrada | Acción |
 | --- | --- |
-| WASD | Caminar, correr, dirigir el vuelo y desplazar el peso |
-| Ratón o flechas | Orientar la cámara |
-| Espacio | Soltar para saltar. Mantener para cargar en el suelo o en una pared |
-| Clic izquierdo | Mantener para sujetar la red y soltar para conservar la velocidad de salida |
-| Clic derecho | Mantener para apuntar al punto exacto de la retícula |
-| Q | Tirón al objetivo. Permite alcanzar una cubierta, engancharse a una pared o posarse en un poste |
-| Mayús | Correr, superar obstáculos o recoger cuerda con ambas manos |
-| Ctrl | Picado en vuelo libre |
-| E | Usar un poste próximo, soltar una pared o cargar la catapulta desde suelo firme |
-| F | Mortal hacia delante en el aire. Usa A, D o S para cambiar el giro |
+| WASD | Moverse, dirigir el vuelo o trepar |
+| Ratón o flechas | Girar la cámara |
+| Espacio | Saltar al pulsar, impulsarse desde la red o rebotar al final de un tirón |
+| C | Agacharse o deslizarse en carrera. Mantén C y pulsa Espacio para un salto cargado |
+| Clic izquierdo | Sujetar la telaraña. Suelta y vuelve a pulsar para cambiar de hilo |
+| Clic derecho | Apuntar. Puedes disparar con el izquierdo sin soltar el derecho |
+| B o rueda | Alternar lados para el siguiente anclaje. Mueve la cámara para cancelar la selección |
+| Q | Acercarse al punto elegido |
+| Mayús | Correr, hacer parkour o recoger hasta 10 m de red por segundo |
+| Ctrl / X | Picado / alas de telaraña |
+| E | Ir al poste marcado o soltar la pared. En suelo firme entre dos fachadas, mantén E y suelta para la catapulta. La inclinación cambia el ángulo de salida |
+| F | Mortal. A, D y S modifican el giro |
+| V | Saludar al estar quieto |
 | T | Iniciar o cancelar la contrarreloj de seis cruces |
-| G / R | Ir a la calle o volver al mirador |
-| Esc / P | Pausar |
+| G / R | Calle / mirador |
+| H | Fotografía. Gira con ratón o flechas, usa la rueda para alejarte y W/S para cambiar el campo de visión. I oculta la guía, Intro guarda un PNG, H o Esc vuelve al juego |
+| Esc / P | Pausar, ir a otro lugar o ajustar opciones |
 
-En **Controles**, selecciona una acción y pulsa la nueva tecla o botón del ratón. Si la entrada ya se usaba, las acciones intercambian sus asignaciones. P, Esc y las flechas quedan reservadas. En **Ajustes** puedes cambiar sensibilidad, eje vertical, asistencia de anclaje, cámara dinámica, vibración, líneas de velocidad y sonido. Los ajustes, controles y récords se guardan en el navegador si permite almacenamiento local. Los tiempos de 3.0 se registran por separado porque cambió la física.
+En **Controles**, selecciona una acción y pulsa una tecla o botón. La asignación se intercambia si estaba ocupada. P, Esc y las flechas quedan reservadas. Si el navegador bloquea el puntero, usa las flechas o arrastra con el botón derecho. En móvil, lleva la palanca hasta el borde para correr, desliza para mirar y toca Mira para alternar el apuntado. Mantén Carga y pulsa Saltar para el salto alto. En el aire, Carga cambia a Picado. El teclado ofrece todas las técnicas.
 
-Con ratón, acepta la captura del puntero para girar libremente. Si está bloqueada, usa las flechas o arrastra con el botón derecho. En pantalla táctil, usa la palanca izquierda hasta el borde para correr, desliza a la derecha para mirar y toca **Mira** para alternar el apuntado. Mantén **Saltar** para cargar, **Acción** para la catapulta o **Red** para balancearte. La recogida manual de cuerda requiere teclado o un botón reasignado.
+**Ajustes** guarda sensibilidad, asistencia, inversión vertical, distancia e intensidad de cámara, efectos, sonido y calidad gráfica. La ralentización opcional al apuntar en el aire se desactiva en contrarreloj. Se conservan los controles personalizados compatibles y los récords de 4.0 tienen su propia clasificación local.
 
-## Movimiento
+## Ejecución y alcance
 
-**Red y tensión.** El arco depende de la altura del punto, la distancia, la gravedad y la velocidad que llevas. La barra azul indica tensión. La red floja no empuja. Mayús recoge hasta 10 metros de cuerda por segundo mientras la mantienes pulsada. La indicación *Suelta ahora* marca una oportunidad de salida sin añadir velocidad extra. Al salir desde la calle, el personaje se impulsa hacia arriba y la longitud se fija cuando llega la red.
+Rendimiento simplifica la iluminación, el asfalto, el follaje y los reflejos. Equilibrada añade materiales detallados y sombras dinámicas. Alta procesa la escena en un búfer intermedio con suavizado y compresión de altas luces. Ultra aumenta la resolución, el muestreo y las sombras. El perfil inicial en móviles y renderizado por software es Rendimiento.
 
-**Apuntado.** En modo asistido se buscan superficies visibles delante de la cámara, teniendo en cuenta el movimiento lateral, la inclinación y la velocidad. El clic derecho y el modo manual usan un rayo desde la cámara. El azul indica un punto apto para el balanceo y el ámbar un destino para Q. Sin superficie válida se mantiene la caída libre.
+La zona jugable mide unos 960 × 1152 m. El borde costero redirige al personaje. El horizonte al otro lado del río es escenografía. Los peatones se apartan y no bloquean al jugador. Los obstáculos principales tienen volúmenes físicos. Los adornos pequeños, algunos muebles y las carrocerías no siguen cada triángulo. La red puede rodear una esquina vertical y cortarse si aparece otra obstrucción. El audio se sintetiza en el navegador. No hay repetición automática.
 
-**Catapulta.** Desde el mirador, mantén E y suelta al completar la carga. Necesitas dos superficies distintas a ambos lados de la dirección de salida. En la calle, un poste marcado tiene prioridad. Un salto desde una cornisa o un poste aporta más impulso hacia delante.
+## Desarrollo
 
-![Doble telaraña en el mirador](docs/catapulta.jpg)
-
-**Paredes y aterrizajes.** Trepa con WASD. Mantén Mayús para correr hacia arriba o en horizontal, según la dirección. Al rebasar el borde, el personaje pasa a la cubierta. Una caída fuerte con velocidad horizontal termina en rodada. Puedes interrumpirla con un salto y cortar un giro aéreo con otra red.
-
-| Recogida de cuerda | Carrera en pared |
-| --- | --- |
-| ![Agarre doble](docs/doble.jpg) | ![Recorrido lateral](docs/pared.jpg) |
-
-## Calidad y alcance
-
-La isla mide unos 960 × 1152 metros. El límite costero redirige al personaje. Hay tres vestíbulos abiertos y una ciudad de fondo al otro lado del agua. Los edificios, los postes, los troncos, los bancos, los coches cercanos y varios elementos de cubierta usan volúmenes simplificados de colisión. Los peatones reaccionan y se apartan, pero no bloquean físicamente al jugador. Los detalles finos de las fachadas no siempre coinciden con las superficies de apuntado. La red puede rodear una esquina vertical de su soporte. Una obstrucción posterior puede cortarla.
-
-**Equilibrada** conserva materiales y sombras dinámicas. **Alta** aumenta la resolución. **Rendimiento** reduce la resolución y simplifica fachadas y sombras para equipos modestos. En móviles y con renderizado por software se activa inicialmente Rendimiento. Se recomienda una GPU con aceleración WebGL 2.
-
-## Desarrollo y pruebas
-
-Usa Node.js 22.12 o posterior. La instalación inicial requiere conexión.
+Con Node.js 22.12 o posterior, ejecuta los comandos desde la raíz.
 
 ```sh
 npm ci
@@ -75,17 +65,8 @@ npm run build
 npm start
 ```
 
-La compilación genera `dist/index.html` y `dist/Proyecto.zip`. El servidor usa el ZIP local si existe y, en un clon sin compilar, enlaza al archivo de la rama principal en GitHub.
-
-- `src/input.js` y `src/game.js` procesan teclado, botones simultáneos del ratón, tacto, menús y preferencias.
-- `src/traversal.js` calcula visibilidad, intersecciones con superficies, postes y esquinas.
-- `src/pendulum.js` y `src/motion.js` integran el movimiento en pasos de hasta 1/120 s. Al tensarse la cuerda se elimina la componente radial saliente. En un arco tenso se corrige la pérdida numérica usando el trabajo de las fuerzas aplicadas.
-- `src/choreography.js` mezcla estados de locomoción, animaciones muestreadas y ajustes de pose con cinemática inversa. `src/athlete.js` y `src/hero.js` usan cuaterniones duales para deformar el traje.
-- `src/strands.js`, `src/hud.js` y `src/sound.js` representan la holgura y tensión de la red, el apuntado, el viento, los pasos y los impactos.
-- `src/world.js`, `src/architecture.js`, `src/materials.js`, `src/foliage.js` y `src/people.js` construyen la ciudad. `src/sprint.js` gestiona la carrera.
-
-Las pruebas comprueban energía durante 100 segundos simulados, anclajes precisos, cambios de estado, aterrizajes, carrera con entradas dinámicas a 12, 30 y 60 Hz, 9.000 pasos con controles variados y la integridad de los modelos animados. Las frecuencias de simulación de las pruebas son independientes de los fotogramas que renderiza el navegador.
+La compilación genera el juego autónomo y `dist/Proyecto.zip`. El servidor entrega este archivo o enlaza al ZIP de GitHub cuando no existe la copia local. Las pruebas de navegador tienen instrucciones separadas en [el diario de pruebas](docs/pruebas.md).
 
 ## Créditos
 
-[Recursos y transformaciones](licenses/art.txt) de MakeHuman, Quaternius y Poly Haven. Three.js se distribuye bajo MIT. Anton, Barlow y Barlow Condensed utilizan SIL Open Font License. Los avisos se incluyen en `licenses/` y en el juego compilado. El diseño del personaje se adaptó a partir de las referencias aportadas. Los derechos de Spider-Man y sus marcas pertenecen a sus titulares.
+[Recursos y transformaciones](licenses/art.txt) de MakeHuman, Quaternius y Poly Haven. Three.js se distribuye bajo MIT. Anton, Barlow y Barlow Condensed utilizan SIL Open Font License. Los avisos se incluyen en `licenses/` y en el HTML. El diseño del personaje se adaptó a partir de las referencias aportadas. Los derechos de Spider-Man y sus marcas pertenecen a sus titulares.

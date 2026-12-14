@@ -848,3 +848,59 @@ kbd {
     left: calc(7% + 16px);
   }
 }
+#marker {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border: 1.5px solid #fff9;
+  transform: translate(-50%, -50%) rotate(45deg);
+  border-radius: 50%;
+  box-shadow: 0 0 4px #07162798;
+  pointer-events: none;
+}
+#marker.locked {
+  width: 18px;
+  height: 18px;
+  border-radius: 3px;
+  border-color: #93ffff;
+  box-shadow: 0 0 7px #15c8ec;
+}
+#photo {
+  position: absolute;
+  z-index: 9;
+  bottom: 5%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  background: #071727bf;
+  padding: 10px 16px;
+  white-space: nowrap;
+  font: 16px menu;
+}
+#photo button {
+  background: #eef8ff19;
+  color: white;
+  padding: 9px;
+  font: inherit;
+  border: 0;
+  cursor: pointer;
+}
+#photo[hidden],
+.photo #glow,
+.photo #vignette {
+  display: none;
+}
+@media (pointer: coarse) {
+  #photo span {
+    display: none;
+  }
+  #touch #wings {
+    left: calc(7% + 85px);
+    bottom: calc(8% + 109px);
+    width: 49px;
+    height: 49px;
+    font-size: 15px;
+  }
+}
