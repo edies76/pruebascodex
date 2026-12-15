@@ -1,3 +1,4 @@
+import { archive } from './replay.js'
 import { optics, cameraOrbit } from './optics.js'
 const mobile = matchMedia('(pointer:coarse)').matches
 import * as T from 'three'
@@ -26,7 +27,9 @@ const renderer = new T.WebGLRenderer({
   powerPreference: 'high-performance',
 })
 const render = optics(renderer)
-let photo = null
+let photo = null,
+  historyBuffer,
+  replay
 function draw(cam = game.camera) {
   const s = game.state
   render(
@@ -61,7 +64,7 @@ ledge.position.set(0.36, -0.663, -0.221)
 menu.add(ledge)
 import { createWorld } from './world.js'
 import { gameplay } from './motion.js'
-import { sprint } from './sprint.js'
+import { sprint, routes } from './sprint.js'
 let trial
 let playing = false,
   paused = false,
@@ -87,6 +90,7 @@ let sound = true,
   effects = true,
   intensity = 1,
   distance = 1,
+  styleScore = true,
   slow = false,
   sensitivity = 1,
   lock = false,
@@ -97,10 +101,11 @@ try {
   if (o) {
     if ([0.78, 1, 1.25, 1.5].includes(o.distance)) distance = o.distance
     if ([0, 0.5, 1].includes(o.intensity)) intensity = o.intensity
+    styleScore = o.styleScore !== false
     slow = !!o.slow
     if ([0, 1, 2, 3].includes(o.quality)) quality = o.quality
     auto = o.auto !== false
-    assist = o.assist !== false
+    assist = o.assist === 'guided' ? 'guided' : o.assist !== false
     invert = !!o.invert
     effects = o.effects !== false
     sound = o.sound !== false
@@ -121,6 +126,7 @@ function save() {
         effects,
         sound,
         sensitivity,
+        styleScore,
         slow,
         distance,
         intensity,
@@ -168,6 +174,7 @@ resize()
 addEventListener('resize', resize)
 function preferences() {
   save()
+  document.body.classList.toggle('economy', quality === 0)
   renderer.shadowMap.enabled = quality !== 0
   renderer.shadowMap.type = T.PCFShadowMap
   if (world) {
@@ -175,7 +182,16 @@ function preferences() {
     world.light.castShadow = quality !== 0
   }
   if (game) {
-    Object.assign(game.input, { auto, sensitivity, assist, invert, effects, intensity, distance })
+    Object.assign(game.input, {
+      auto,
+      sensitivity,
+      assist,
+      invert,
+      effects,
+      intensity,
+      distance,
+      styleScore,
+    })
   }
   resize()
 }
@@ -207,7 +223,7 @@ function dialog(id) {
   panel = id
   $('#screen').hidden = !id
   if (!id) return
-  $('h3').textContent = { help: 'Controles', options: 'Ajustes', pause: 'Pausa' }[id]
+  $('h3').textContent = { help: 'Controles', options: 'Ajustes', pause: 'Pausa', routes: 'Desafíos' }[id]
   $('#close').lastChild.textContent = id === 'pause' ? 'Continuar' : 'Volver'
   const list = $('#list')
   list.innerHTML = ''
@@ -248,6 +264,12 @@ function dialog(id) {
       dialog('help')
       list.parentElement.scrollTop = scroll
     })
+    note(
+      'Mantén Acrobacia para encadenar figuras. Combina izquierda o derecha con avance o retroceso para girar en dos ejes. Bajo tensión, acrobacia gira sobre la red.',
+    )
+    note(
+      'En fotografía pulsa Espacio para repetir, coma y punto para avanzar o retroceder un fotograma, y L para cambiar la velocidad.',
+    )
     row('Cámara libre', 'Ratón o flechas')
     row('Pausa', 'Esc / P')
     note(
@@ -264,7 +286,11 @@ function dialog(id) {
       sensitivity.toFixed(2).replace('.', ','),
       () => (sensitivity = sensitivity >= 2.5 ? 0.25 : sensitivity + 0.25),
     )
-    option('Anclaje', assist ? 'Asistido' : 'Manual', () => (assist = !assist))
+    option(
+      'Anclaje',
+      assist === 'guided' ? 'Guiado' : assist ? 'Asistido' : 'Manual',
+      () => (assist = assist === true ? 'guided' : assist ? false : true),
+    )
     option('Cámara dinámica', auto ? 'Sí' : 'No', () => (auto = !auto))
     option(
       'Distancia',
@@ -279,14 +305,30 @@ function dialog(id) {
     option('Ralentizar al apuntar en el aire', slow ? 'Sí' : 'No', () => (slow = !slow))
     option('Invertir eje vertical', invert ? 'Sí' : 'No', () => (invert = !invert))
     option('Vibración y partículas', effects ? 'Sí' : 'No', () => (effects = !effects))
+    option('Avisos de estilo', styleScore ? 'Activados' : 'Ocultos', () => (styleScore = !styleScore))
     option('Sonido', sound ? 'Activado' : 'Desactivado', toggleSound)
     if (location.protocol.startsWith('http')) {
       row('Descargar juego', 'HTML ↓', () => download('Horizonte.html'))
       row('Descargar proyecto', 'ZIP ↓', () => download('Proyecto.zip'))
     }
     note(
+      'Anclaje guiado recoge cuerda al acercarte al suelo. Asistido elige el punto y te deja controlar la longitud. Manual usa la retícula.',
+    )
+    note(
       'Rendimiento reduce la resolución y desactiva las sombras dinámicas. Alta añade suavizado y luz difusa en los reflejos. Ultra aumenta la resolución y el muestreo. La ralentización se desactiva en contrarreloj.',
     )
+  } else if (id === 'routes') {
+    note(
+      'Los tiempos quedan guardados en este dispositivo. Vuelve al mirador para continuar explorando libremente.',
+    )
+    for (const r of routes) {
+      row(r.title, trial.bestFor(r) || '›', () => {
+        respawn()
+        trial.start(r)
+        resume()
+      })
+      if (r.rule) note(r.rule)
+    }
   } else {
     row('Fotografía', bindings.label('KeyH'), () => {
       resume()
@@ -304,6 +346,7 @@ function dialog(id) {
         resume()
       },
     )
+    row('Desafíos', '6 recorridos　›', () => dialog('routes'))
     row('Bajar a la calle', bindings.label('KeyG'), () => {
       respawn()
       game.street()
@@ -311,8 +354,13 @@ function dialog(id) {
     })
     for (const [label, ...spot] of [
       ['Café Pórtico', 11, 1.215, 30, Math.PI / 2],
-      ['Parque del Este', 170, 1.215, 46, 0],
-      ['Distrito de las Artes', -150, 1.215, 136, 0],
+      ['Parque del Este', 179, 1.39, 48, Math.PI / 2],
+      ['Circuito de parkour', 170, 1.215, 46, 0],
+      ['Distrito de las Artes', -120, 26.01, 171, 0, -0.46],
+      ['La Bolsa · pasarela', 160, 32.01, -114, Math.PI / 2],
+      ['Barrio de los Olmos', 248, 1.215, 264, 0],
+      ['Puente de los Vientos', 0, 9.16, 518, Math.PI / 2],
+      ['Muelle sur', 0, 1.16, 490, Math.PI, -0.18],
     ])
       row(label, '↗', () => {
         respawn()
@@ -371,6 +419,8 @@ function pointer() {
 }
 function togglePhoto() {
   if (photo) {
+    replay.close()
+    replay = null
     photo = null
     document.body.classList.remove('photo')
     $('#photo').hidden = true
@@ -383,10 +433,25 @@ function togglePhoto() {
   $('#hud').hidden = true
   $('#photo').hidden = false
   photo = cameraOrbit(game, world, draw)
+  replay = historyBuffer.open(
+    (f) => photo(0, 0, 0, 0, f),
+    (label, active, speed, cursor, total) => {
+      $('#timeline').max = total - 1
+      $('#timeline').value = cursor
+      $('#repeat').textContent = active ? 'Pausa' : 'Repetir'
+      $('#position').textContent = label
+      $('#rate').textContent = String(speed).replace('.', ',') + '×'
+    },
+  )
 }
+$('#timeline').oninput = (e) => replay.seek(+e.target.value)
+$('#repeat').onclick = () => replay.play()
+$('#backFrame').onclick = () => replay.step(-1)
+$('#nextFrame').onclick = () => replay.step(1)
+$('#rate').onclick = () => replay.speed()
 function shoot() {
   const old = renderer.getPixelRatio()
-  renderer.setPixelRatio(Math.max(old, Math.min(1.5, 1920 / innerWidth)))
+  renderer.setPixelRatio(Math.max(old, Math.min(3, 2560 / innerWidth)))
   photo()
   const a = document.createElement('a')
   a.href = canvas.toDataURL('image/png')
@@ -420,6 +485,7 @@ function resume() {
   startSound()
 }
 function respawn() {
+  historyBuffer.clear()
   trial.stop()
   game.reset()
   hintClock = 0
@@ -457,6 +523,7 @@ $('#start').onclick = () => {
           await world.ready
           game = gameplay(world, hero, fx)
           trial = sprint(game, fx)
+          historyBuffer = archive(hero, game)
         } else {
           world.scene.add(hero.root)
           hero.play()
@@ -486,6 +553,12 @@ addEventListener('keydown', (e) => {
     if (c === 'Escape' || bindings.translate(c) === 'KeyH') {
       if (!e.repeat) togglePhoto()
     } else if (c === 'KeyI' && !e.repeat) $('#photo').hidden = !$('#photo').hidden
+    else if (c === 'Space' && !e.repeat) replay.play()
+    else if (c === 'End') replay.seek(Infinity)
+    else if (c === 'Home') replay.seek(0)
+    else if (c === 'Comma') replay.step(-1)
+    else if (c === 'Period') replay.step(1)
+    else if (c === 'KeyL' && !e.repeat) replay.speed()
     else if (c === 'Enter' && !e.repeat) shoot()
     else
       photo(
@@ -710,24 +783,31 @@ function animate(ms) {
     return
   }
   if (paused) return
-  if (photo) return
+  if (photo) {
+    replay.advance(dt)
+    return
+  }
   if (mobile) game.input.keys.ShiftLeft = !!game.input.sprintTouch && !game.state.swing
   game.tick(
     slow && !trial.active && game.input.aim && !game.state.ground && !game.state.wall ? dt * 0.68 : dt,
   )
-  const disk = V(-0.052, 0.212, -1).multiplyScalar(1300).add(game.camera.position).project(game.camera)
-  const glow = $('#glow')
-  glow.style.opacity =
-    disk.z > 1 || disk.z < 0
-      ? 0
-      : Math.max(0, 1.05 - Math.abs(disk.x) * 0.47 - Math.max(0, 0.67 - disk.y) * 0.26)
-  glow.style.background =
-    'radial-gradient(ellipse 36vw 46vw at ' +
-    (disk.x + 1) * 50 +
-    '% ' +
-    (1 - disk.y) * 50 +
-    '%,#ffbb5d5c,#fc912e15 36%,transparent 72%)'
-  audio.update(game.state, world)
+  if (!software) {
+    const disk = V(-0.052, 0.212, -1).multiplyScalar(1300).add(game.camera.position).project(game.camera)
+    const glow = $('#glow')
+    glow.style.opacity =
+      disk.z > 1 || disk.z < 0
+        ? 0
+        : Math.max(0, 1.05 - Math.abs(disk.x) * 0.47 - Math.max(0, 0.67 - disk.y) * 0.26)
+    glow.style.background =
+      'radial-gradient(ellipse 36vw 46vw at ' +
+      (disk.x + 1) * 50 +
+      '% ' +
+      (1 - disk.y) * 50 +
+      '%,#ffbb5d5c,#fc912e15 36%,transparent 72%)'
+  }
+  const live = game.state
+  historyBuffer.record(live)
+  audio.update(live, world)
   trial.update(dt)
   if (!game.state.justStarted) hintClock += dt
   instrumentsUpdate(game, trial.active, hintClock)

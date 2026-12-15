@@ -96,9 +96,9 @@ export function citizens(scene, software) {
     const dt = Math.min(0.15, t - last)
     last = t
     const close = rows
-      .filter((a) => a.dist < 42 * 42)
+      .filter((a) => a.dist < (software ? 27 : 42) ** 2)
       .sort((a, b) => a.dist - b.dist)
-      .slice(0, software ? Math.min(5, actors.length) : actors.length)
+      .slice(0, software ? Math.min(3, actors.length) : actors.length)
     for (const c of detailed) c.root.visible = false
     for (let actor of actors) {
       if (actor.owner && !close.includes(actor.owner)) {
@@ -120,7 +120,13 @@ export function citizens(scene, software) {
       // Step aside within the sidewalk when the player approaches at street level.
       const lane = Math.round(a.x / 80) * 80,
         side = Math.sign(a.x - lane)
-      const passing = !a.fixed && Math.abs(a.z - p.z) < 3.7 && Math.abs(a.x - p.x) < 0.94 && p.y < 2.8
+      const passing =
+        !a.cross &&
+        !a.customer &&
+        !a.fixed &&
+        Math.abs(a.z - p.z) < 3.7 &&
+        Math.abs(a.x - p.x) < 0.94 &&
+        p.y < 2.8
       if (passing && !a.yieldTo) {
         const toward = Math.sign(a.x - p.x) || side
         const candidate = a.x + toward * 1.03
@@ -133,8 +139,16 @@ export function citizens(scene, software) {
       const targetX = a.yieldTo ?? a.x
       a.footX = T.MathUtils.damp(a.footX ?? a.x, targetX, passing ? 7 : 3, dt)
       const stepping = Math.abs(a.footX - targetX) > 0.1
-      node.position.set(a.footX, a.fixed && a.x > 13 ? 0.3 : 0.226, a.z)
-      const watch = a.dist < 36,
+      node.position.set(
+        a.cross ? a.x : a.footX,
+        a.cross && Math.abs(a.x - a.cross.x) < 8
+          ? 0.025
+          : (a.fixed || a.customer) && a.x > 13
+            ? 0.3
+            : 0.226,
+        a.z,
+      )
+      const watch = !a.cross && a.dist < 36,
         angle = stepping
           ? (Math.sign(targetX - a.footX) * Math.PI) / 2
           : watch
@@ -173,7 +187,10 @@ export function citizens(scene, software) {
         next.timeScale = action === 'Walk' ? 1.13 : action === 'Run' ? 1.32 : 1
         actor.current = next
       }
-      mixer.update(dt)
+      actor.step = (actor.step || 0) + dt
+      if (a.dist > 22 ** 2 && actor.step < 1 / 24) continue
+      mixer.update(actor.step)
+      actor.step = 0
       const head = node.getObjectByName('Head')
       if (head && watch) head.rotateX(-0.2 * Math.min(1, (p.y - 1) / 3))
     }

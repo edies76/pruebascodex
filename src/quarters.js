@@ -1,3 +1,4 @@
+import { workshop } from './landmarks.js'
 import * as T from 'three'
 // All signs are typeset locally, including the large paintings on the avenue.
 function sign(scene, x, y, z, w, h, text, sub, fg, bg, angle = -Math.PI / 2, poster = false) {
@@ -45,7 +46,8 @@ function sign(scene, x, y, z, w, h, text, sub, fg, bg, angle = -Math.PI / 2, pos
   mesh.position.set(x, y, z)
   scene.add(mesh)
 }
-export function districts(scene, buildings, add, solid, lit, greens, ambient, wood) {
+export function districts(scene, buildings, add, solid, lit, greens, ambient, wood, software) {
+  const { turn, curve, rod, part, finish } = workshop(scene, software)
   const metal = 0x213036,
     oak = 0xa5653a,
     brass = 0xd09850,
@@ -160,9 +162,95 @@ export function districts(scene, buildings, add, solid, lit, greens, ambient, wo
     }
   }
   for (const z of [27, 31.8]) {
-    add(22.08, 1.65, z, 0.68, 0.68, 1.46, 0x413d43)
-    add(21.73, 1.87, z, 0.16, 0.22, 1.42, 0xb6b5a6)
-    for (let i = -1; i <= 1; i++) wood.push([21.69, 1.4, z + i * 0.33, 0.075, 0.135, 0.075, 0xe6d9be])
+    // Rolled steel shell and an overhanging group head, two espresso stations.
+    const body = new T.Shape()
+    body.moveTo(-0.32, 0)
+    body.lineTo(0.32, 0)
+    body.lineTo(0.32, 0.52)
+    body.quadraticCurveTo(0.32, 0.69, 0.18, 0.69)
+    body.lineTo(-0.23, 0.69)
+    body.quadraticCurveTo(-0.32, 0.69, -0.32, 0.54)
+    body.lineTo(-0.32, 0)
+    part(
+      new T.ExtrudeGeometry(body, {
+        depth: 1.34,
+        bevelSegments: 2,
+        bevelThickness: 0.04,
+        bevelSize: 0.035,
+        curveSegments: 5,
+      }).translate(22.14, 1.35, z - 0.67),
+      0x203d3c,
+    )
+    add(21.68, 1.862, z, 0.31, 0.22, 1.42, 0xada9a2)
+    add(21.63, 1.38, z, 0.41, 0.066, 1.42, metal)
+    for (let i = -1; i <= 1; i++) {
+      const a = z + i * 0.43
+      turn(
+        21.61,
+        1.71,
+        a,
+        [
+          [0, 0],
+          [0.041, 0],
+          [0.046, 0.054],
+          [0.102, 0.064],
+          [0.102, 0.125],
+        ],
+        brass,
+        10,
+      )
+      rod([21.6, 1.773, a], [21.37, 1.74, a + 0.11], 0.021, metal, 0.026)
+      turn(
+        21.6,
+        1.417,
+        a,
+        [
+          [0.047, 0],
+          [0.076, 0.044],
+          [0.083, 0.13],
+          [0.067, 0.13],
+          [0.056, 0.033],
+        ],
+        0xeee2ca,
+        12,
+      )
+      part(
+        new T.TorusGeometry(0.053, 0.012, 4, 10).rotateY(Math.PI / 2).translate(21.591, 1.49, a + 0.081),
+        0xeee2ca,
+      )
+      lit.push([21.517, 1.91, a, 0.011, 0.022, 0.042, 0x79ffb1])
+      for (let j = 0; j < 2; j++)
+        turn(
+          22.05,
+          2.08 + j * 0.085,
+          a,
+          [
+            [0.053, 0],
+            [0.081, 0.097],
+            [0.062, 0.097],
+            [0.041, 0.024],
+          ],
+          0xffeac7,
+          10,
+        )
+    }
+    turn(
+      22.13,
+      1.34,
+      z + 1.11,
+      [
+        [0.17, 0],
+        [0.21, 0.07],
+        [0.13, 0.15],
+        [0.11, 0.54],
+        [0.19, 0.62],
+        [0.12, 0.71],
+        [0.2, 0.99],
+        [0, 1.03],
+      ],
+      brass,
+      12,
+    )
   }
   for (const z of [24, 27, 33.4, 36.4])
     for (const x of [16.1, 19.5]) {
@@ -174,14 +262,105 @@ export function districts(scene, buildings, add, solid, lit, greens, ambient, wo
       )
       solid(x, z, 1.12, 1.12, 0.28, 1.03)
       for (const k of [-1, 1]) {
-        block(x, 0.69, z + k * 0.99, 0.54, 0.12, 0.51, oak)
-        add(x, 0.44, z + k * 0.99, 0.22, 0.47, 0.26, metal)
-        block(x, 1, z + k * 1.2, 0.54, 0.55, 0.08, 0x304b45)
+        const seat = z + k * 0.99
+        solid(x, seat, 0.55, 0.52, 0.28, 0.77)
+        solid(x, z + k * 1.2, 0.55, 0.084, 0.7, 1.31)
+        turn(
+          x,
+          0.67,
+          seat,
+          [
+            [0, 0],
+            [0.225, 0],
+            [0.269, 0.044],
+            [0.26, 0.09],
+            [0.205, 0.119],
+            [0, 0.119],
+          ],
+          0x285854,
+          12,
+        )
+        for (const i of [-1, 1])
+          for (const j of [-1, 1])
+            rod(
+              [x + i * 0.199, 0.293, seat + j * 0.206],
+              [x + i * 0.139, 0.688, seat + j * 0.142],
+              0.021,
+              oak,
+              0.034,
+            )
+        curve(
+          [
+            [x - 0.19, 0.716, seat + 0.13 * k],
+            [x - 0.226, 1.159, seat + 0.197 * k],
+            [x, 1.29, seat + 0.227 * k],
+            [x + 0.226, 1.159, seat + 0.197 * k],
+            [x + 0.19, 0.716, seat + 0.13 * k],
+          ],
+          0.033,
+          oak,
+          12,
+        )
+        for (const i of [-1, 0, 1])
+          rod(
+            [x + 0.09 * i, 0.736, seat + 0.182 * k],
+            [x + 0.081 * i, 1.266, seat + 0.226 * k],
+            0.018,
+            brass,
+          )
       }
       ambient.push([x, 0.292, z, 3, 1, 3.67, 0xffffff])
-      wood.push([x, 4.04, z, 0.022, 1.35, 0.022, metal], [x, 3.45, z, 0.31, 0.24, 0.31, metal])
-      lit.push([x, 3.3, z, 0.41, 0.09, 0.41, light])
+      rod([x, 4.76, z], [x, 3.67, z], 0.017, metal)
+      turn(
+        x,
+        3.25,
+        z,
+        [
+          [0.351, 0.0],
+          [0.36, 0.04],
+          [0.29, 0.15],
+          [0.12, 0.24],
+          [0.082, 0.4],
+          [0.074, 0.48],
+          [0, 0.48],
+        ],
+        brass,
+      )
+      turn(
+        x,
+        3.23,
+        z,
+        [
+          [0, 0.006],
+          [0.346, 0.006],
+          [0.349, 0.021],
+          [0, 0.021],
+        ],
+        0xffe398,
+      )
+      add(x + 0.222, 1.037, z - 0.129, 0.29, 0.019, 0.22, 0x694038, 0.36)
+      add(x + 0.222, 1.049, z - 0.129, 0.269, 0.008, 0.201, 0xe8d1b5, 0.36)
     }
+  finish(35, 'Pórtico · ebanistería y cafeteras', 0.22)
+  for (const k of [-1, 1]) {
+    const z = k > 0 ? 22.158 : 37.842
+    sign(
+      scene,
+      18.14,
+      2.97,
+      z,
+      2.03,
+      2.91,
+      k > 0 ? 'GRANO' : 'CAFÉ',
+      'D E   O R I G E N',
+      '#ffd49c',
+      '#17433f',
+      k > 0 ? 0 : Math.PI,
+      true,
+    )
+    if (k === 1)
+      for (let n = -3; n <= 3; n++) add(18.14 + n * 1.25, 4.54, 30, 0.114, 0.34, 15.88, 0x70472e)
+  }
   for (const z of [22.8, 37.2]) {
     const x = 14.6
     block(x, 0.58, z, 0.78, 0.6, 0.72, 0xb06546)

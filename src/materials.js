@@ -54,7 +54,7 @@ export const skyGLSL = `
 export const facadeGLSL =
   skyGLSL +
   `
- uniform sampler2D stoneMap,stoneNR,brickMap,brickNR;
+ uniform sampler2D stoneMap,stoneNR,brickMap,brickNR,roofMap;
  vec3 detailStone(vec2 uv,vec3 light,float brick,vec3 axis,vec3 view){
   vec3 a,n;
   if(brick>.5){
@@ -67,7 +67,7 @@ export const facadeGLSL =
    a=vec3(.41)+a*1.78;
   }
   vec3 N=normalize(axis+(n.r-.5)*cross(axis,vec3(0.,1.,0.))+(n.g-.5)*vec3(0.,1.,0.));
-  vec3 L=normalize(vec3(.43,.6,-1.));
+  vec3 L=normalize(vec3(-.052,.212,-1.));
   float relief=dot(N-axis,L);
   float spec=pow(max(0.,dot(reflect(view,N),L)),mix(60.,8.,n.b));
   return light*a*max(.21,1.+relief*2.6)+vec3(.31,.21,.125)*(1.-n.b)*spec;
@@ -75,11 +75,17 @@ export const facadeGLSL =
  vec3 skyline(vec3 wp,vec3 N,vec3 ray,float random){
    vec3 sky=daylight(ray);
    vec2 dir=abs(N.x)>.5?ray.zy:ray.xy;
-   float distanceToWall=29.+.05*length(wp.xz);
+   float distanceToWall=28.;
+   vec2 offset=ray.xz/max(.21,dot(ray,N));
+   float roof=texture2D(roofMap,.5+(wp.xz+offset*distanceToWall)/1280.).r*255.;
+   if(roof<1.){
+      distanceToWall=45.;
+      roof=texture2D(roofMap,.5+(wp.xz+offset*distanceToWall)/1280.).r*255.;
+   }
    vec2 q=vec2(abs(N.x)>.5?wp.z:wp.x,wp.y)+dir*distanceToWall/max(.21,dot(ray,N));
    q.x+=(random-.5)*.85;
    float col=floor((q.x+16.)/36.);
-   float roof=26.+hash(vec2(col,15.))*83.;
+   if(roof<1.)roof=16.+hash(vec2(col,15.))*38.;
    float tower=1.-smoothstep(roof-1.,roof+.5,q.y);
    vec2 local=fract(q/vec2(2.8,3.8));
    vec2 dist=min(local,1.-local);
@@ -110,58 +116,129 @@ export const streetGLSL =
   return (light*(.51+col*3.1)*(.94-.32*wet)+refl*(1.-rough)*(.015+.38*fres))*ao;
  }
 `
-// Single-pass glass for the low preset. No dependent lookups for normals or skyline.
+// A single mipmapped lookup replaces per-fragment hashes, trim, blinds,
+// arch outlines, room lighting and edge AA in the economical preset.
+// R masonry, G reflection strength, B room lights. Four 8x12 modular sheets.
+function sheets() {
+  const n = 512,
+    pixels = new Uint8Array(n * n * 4)
+  for (let j = 0; j < n; j++)
+    for (let i = 0; i < n; i++) {
+      const style = (i >> 8) + 2 * (j >> 8)
+      const x = (i % 256) / 32,
+        y = ((j % 256) / 256) * 12,
+        u = x % 1,
+        v = y % 1
+      const seed = Math.sin(431 * Math.floor(x) + 17 * Math.floor(y) + style * 724) * 543.31
+      const r = seed - Math.floor(seed)
+      const glass = style === 3
+      const a = Math.min(u, 1 - u) - [0.19, 0.144, 0.105, 0.032][style]
+      const b = Math.min(v, 1 - v) - [0.14, 0.075, 0.106, 0.047][style]
+      const edge = Math.min(
+        a,
+        b,
+        style === 0 ? 0.289 - Math.hypot(u - 0.5, Math.max(0, v - 0.61) * 1.34) : 1,
+      )
+      const pane = edge > 0
+      let frame = glass ? 0.73 : 0.98
+      if (edge > -0.053) frame *= 0.55
+      if (style === 0 && Math.floor(y * 8) % 2) frame *= 0.92
+      if (v > 0.95 && !glass) frame = 1.25
+      let shine = (0.49 + 0.49 * r) * (edge < 0.048 ? 0.71 : 1)
+      if ((!glass && Math.abs(u - 0.5) < 0.031) || Math.abs(v - 0.654) < 0.026) shine *= 0.34
+      if (v > 0.73 && r > 0.7) shine *= 0.76
+      const k = (j * n + i) * 4
+      pixels[k] = pane ? 0 : Math.min(255, frame * 203)
+      pixels[k + 1] = pane ? shine * 255 : 0
+      pixels[k + 2] = pane && r > 0.945 ? shine * 183 : 0
+      pixels[k + 3] = 255
+    }
+  const t = new T.DataTexture(pixels, n, n)
+  t.generateMipmaps = true
+  t.magFilter = T.LinearFilter
+  t.minFilter = T.LinearMipmapLinearFilter
+  t.needsUpdate = true
+  return t
+}
 export function fastFacade() {
-  const m = new T.ShaderMaterial({
-    uniforms: {},
+  return new T.ShaderMaterial({
+    uniforms: { sheet: { value: sheets() } },
     vertexShader: `
  attribute float design;
- varying vec3 gridCoord,shade,normalW,worldP;
- varying float type;
+ varying vec2 grid,offset;
+ varying vec3 surface,wp;
  void main(){
-  vec3 size=vec3(instanceMatrix[0].x,instanceMatrix[1].y,instanceMatrix[2].z);
+   vec3 sz=vec3(instanceMatrix[0].x,instanceMatrix[1].y,instanceMatrix[2].z);
+   wp=(instanceMatrix*vec4(position,1.)).xyz;
+   vec2 face=abs(normal.x)>.5?vec2(position.z,sz.z):vec2(position.x,sz.x);
+   vec2 cells=floor(vec2(face.y/(design>2.5?2.04:3.12),sz.y/3.65)+.5);
+   grid=((vec2(face.x,position.y)+.5)*cells+floor(sz.xz*3.))/vec2(8.,12.);
+   float k=min(3.,design);
+   offset=vec2(mod(k,2.),floor(k*.5))*.5;
+   surface=sqrt(instanceColor)*(vec3(.62,.69,.82)+max(0.,dot(normal,vec3(-.06,.212,-.97)))*vec3(.65,.48,.22));
+   if(abs(normal.y)>.5){offset.x=-1.;surface=surface*.46+vec3(.17,.18,.21);}
+   gl_Position=projectionMatrix*viewMatrix*vec4(wp,1.);
+ }`,
+    fragmentShader: `
+ varying vec2 grid,offset;
+ varying vec3 surface,wp;
+ uniform sampler2D sheet;
+ void main(){
+    vec3 D=wp-cameraPosition, C=surface;
+    if(offset.x>=0.){
+      vec3 data=textureGrad(sheet,offset+fract(grid)*.5,dFdx(grid)*.5,dFdy(grid)*.5).rgb;
+      vec3 n=normalize(D);
+      float horizon=smoothstep(-.13,.235,n.y+.066*sin(n.x*28.+n.z*9.));
+      vec3 reflection=mix(vec3(.171,.234,.322),vec3(.595,.74,.88),horizon);
+      reflection+=vec3(.32,.14,.048)*max(0.,-n.z-.57);
+      C=surface*data.r+reflection*data.g+data.b*vec3(.92,.55,.206);
+      C*=.73+.27*smoothstep(.0,32.,wp.y);
+    }
+    gl_FragColor=vec4(mix(C,vec3(.755,.784,.856),1.-exp(-dot(D,D)*.00000273)),1.);
+ }`,
+  })
+}
+// Orthographic roof heights of the actual city, sampled by reflected rays.
+export function roofMap(buildings) {
+  const side = 640,
+    data = new Uint8Array(side * side)
+  for (const b of buildings)
+    for (let j = Math.floor(320 + b.z0 * 0.5); j <= 320 + b.z1 * 0.5; j++)
+      for (let i = Math.floor(320 + b.x0 * 0.5); i <= 320 + b.x1 * 0.5; i++)
+        data[j * side + i] = Math.max(data[j * side + i], Math.min(b.y, 255))
+  const tex = new T.DataTexture(data, side, side, T.RedFormat)
+  tex.minFilter = tex.magFilter = T.LinearFilter
+  tex.needsUpdate = true
+  return tex
+}
+
+// The economy path shades concrete and mouldings once per vertex. Keep
+// pavement joints and a baked contact gradient without sampling the full PBR set.
+export function lowTrim() {
+  return new T.ShaderMaterial({
+    vertexShader: `
+ varying vec3 colorV, floorTile;
+ void main(){
   vec3 p=(instanceMatrix*vec4(position,1.)).xyz;
-  float width=abs(normal.x)>.5?size.z:size.x;
-  float x=abs(normal.x)>.5?position.z:position.x;
-  gridCoord=vec3((x+.5)*floor(width/(design>2.5?2.1:3.1)+.5),(position.y+.5)*floor(size.y/3.65+.5),size.x);
-  shade=instanceColor*(vec3(.27,.32,.43)+vec3(1.,.62,.32)*max(0.,dot(normal,normalize(vec3(.45,.61,-1.)))));
-  normalW=normal;worldP=p;type=design;
+  vec3 N=normalize(mat3(instanceMatrix)*normal);
+  float key=max(dot(N,vec3(-.052,.212,-.976)),0.);
+  vec3 tint=vec3(.61,.66,.754)+vec3(.122,.115,.12)*N.y+vec3(.62,.402,.22)*key;
+  vec3 c=sqrt(instanceColor)*tint;
+  c+=max(0.,1.-length(p-vec3(21.,3.5,30.))*.12)*vec3(.203,.099,.031);
+  vec3 d=p-cameraPosition;
+  colorV=mix(c,vec3(.755,.784,.856),1.-exp(-dot(d,d)*.00000273));
+  floorTile=vec3(p.xz*.63,(N.y>.9&&p.y<.24&&p.z<485.)?1.:0.);
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
  }`,
     fragmentShader: `
- varying vec3 gridCoord,shade,normalW,worldP;
- varying float type;
- float hash(vec2 p){
-  vec3 a=fract(p.xyx*vec3(.1031,.11369,.13787));
-  a+=dot(a,a.yzx+19.19);return fract((a.x+a.y)*a.z);
- }
+ varying vec3 colorV,floorTile;
  void main(){
-  vec3 D=worldP-cameraPosition;
-  vec3 C=shade;
-  if(abs(normalW.y)<.5){
-   vec2 t=gridCoord.xy,u=fract(t);
-   float id=hash(floor(t)+floor(gridCoord.z*10.));
-   vec2 m=type>2.5?vec2(.031,.046):type<.5?vec2(.2,.14):vec2(.12,.103);
-   vec2 d=min(u,1.-u)-m;
-   vec2 aa=smoothstep(vec2(-.021),vec2(.021),d);
-   vec3 n=normalize(D);
-   float band=hash(vec2(floor(n.x*16.+n.z*28.),floor(gridCoord.z)));
-   float sky=smoothstep(-.14,.28,n.y+.19*band);
-   vec3 g=mix(vec3(.019,.033,.064),vec3(.29,.44,.63),sky);
-   g+=vec3(.47,.22,.08)*max(0.,-n.z-.68)*sky;
-   g*=.43+id*.57;
-   if(id>.949)g=vec3(.62,.36,.14);
-   g*=1.-.61*step(.976,u.x*2.)*step(u.x,.519)*step(type,2.5);
-   g*=1.-.42*step(.624,u.y)*step(u.y,.669);
-   C*=.48+.52*smoothstep(.0,.093,abs(d.y));
-   C=mix(C,g,aa.x*aa.y)*mix(.51,1.,smoothstep(.0,28.,worldP.y));
-  }else{
-   C=mix(C,vec3(.099,.105,.138),.67)*(.86+.25*hash(floor(worldP.xz*22.)));
+  vec3 c=colorV;
+  if(floorTile.z>.9){
+    vec2 tile=abs(fract(floorTile.xy)-.5);
+    c*=.67+.33*smoothstep(.003,.019,min(tile.x,tile.y));
   }
-  gl_FragColor=vec4(C,1.);
-  #include <colorspace_fragment>
-  gl_FragColor.rgb=mix(gl_FragColor.rgb,vec3(.73,.76,.812),1.-exp(-dot(D,D)*.00000273));
+  gl_FragColor=vec4(c,1.);
  }`,
   })
-  return m
 }

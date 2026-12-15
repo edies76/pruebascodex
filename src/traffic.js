@@ -33,7 +33,7 @@ function shell(sections) {
   g.computeVertexNormals()
   return g
 }
-export function fleet(scene) {
+export function fleet(scene, software) {
   const body = shell([
     [-2.21, 0.79, 0.36, 0.82, 0.68],
     [-2.08, 0.93, 0.26, 0.95, 0.82],
@@ -55,10 +55,24 @@ export function fleet(scene) {
     [0.33, 0.71, 1.42, 1.508, 0.65],
     [0.54, 0.69, 1.36, 1.427, 0.62],
   ])
-  const paint = new T.MeshPhongMaterial({ specular: 0x778599, shininess: 35, side: T.DoubleSide })
+  const paint = !software
+    ? new T.MeshStandardMaterial({ metalness: 0.47, roughness: 0.24, side: T.DoubleSide })
+    : new T.MeshPhongMaterial({ specular: 0x778599, shininess: 35, side: T.DoubleSide })
   const shaders = [
     paint,
-    new T.MeshPhongMaterial({ color: 0x273545, specular: 0xd6f4ff, shininess: 62, side: T.DoubleSide }),
+    !software
+      ? new T.MeshStandardMaterial({
+          color: 0x425169,
+          metalness: 0.74,
+          roughness: 0.13,
+          side: T.DoubleSide,
+        })
+      : new T.MeshPhongMaterial({
+          color: 0x273545,
+          specular: 0xd6f4ff,
+          shininess: 62,
+          side: T.DoubleSide,
+        }),
     paint,
   ]
   const parts = [body, glass, roof].map((g, i) => {
@@ -97,17 +111,18 @@ export function fleet(scene) {
 export const green = (t, z) => (t + (z ? 0 : 10)) % 20 < 8
 export function drive(vehicles, t, dt, p) {
   for (const a of vehicles) {
+    if (a.parked) continue
     const period = a.z ? 96 : 80
     const next = period - T.MathUtils.euclideanModulo(a.offset, period)
-    let clearance = !green(t, a.z) && next > 10 ? next - 12 : Infinity
+    let clearance = !green(t, a.z) && next > 10 ? next - (a.bus ? 15 : 12) : Infinity
     const cross = a.axis * (a.z ? 80 : 96) + (a.z ? -1 : 1) * a.lane * 2.58
     if (p.y < 2.1 && Math.abs((a.z ? p.x : p.z) - cross) < 1.44) {
       const ahead = (a.z ? p.z : p.x) * a.lane - a.offset
-      if (ahead > 0) clearance = Math.min(clearance, ahead - 3.3)
+      if (ahead > 0) clearance = Math.min(clearance, ahead - (a.bus ? 5.98 : 3.3))
     }
     for (const car of a.line) {
       const d = car.offset - a.offset
-      if (d > 0) clearance = Math.min(clearance, d - 5.65)
+      if (d > 0) clearance = Math.min(clearance, d - 5.65 - (a.bus ? 2.69 : 0) - (car.bus ? 2.69 : 0))
     }
     const limit = Math.min(a.cruise, Math.max(0, clearance * 1.58))
     a.v = T.MathUtils.clamp(limit, a.v - dt * 13, a.v + dt * 3.3)
@@ -115,4 +130,66 @@ export function drive(vehicles, t, dt, p) {
     a.offset += a.v * dt
     if (a.offset > 460) a.offset -= 920
   }
+}
+
+// Low-floor city coach. Cross sections taper around both ends and the roof.
+// The wheel wells, rubber, hubs and window pillars share a single instanced draw.
+export function coaches(scene, merge) {
+  const sections = [],
+    colors = []
+  function add(g, c) {
+    if (g.index) g = g.toNonIndexed()
+    g.deleteAttribute('uv')
+    sections.push(g)
+    const rgb = new T.Color(c)
+    for (let i = 0; i < g.attributes.position.count; i++) colors.push(rgb.r, rgb.g, rgb.b)
+  }
+  function strip(bottom, top, c, r = 1.126) {
+    add(
+      shell([
+        [-4.89, r * 0.85, bottom, top, r * 0.8],
+        [-4.58, r, bottom, top, r - 0.03],
+        [4.54, r, bottom, top, r - 0.03],
+        [4.89, r * 0.88, bottom, top, r * 0.84],
+      ]),
+      c,
+    )
+  }
+  strip(0.26, 1.31, 0xe0dbbf)
+  strip(0.56, 0.9, 0x277c9d, 1.147)
+  strip(1.3, 2.56, 0x18344c)
+  strip(2.52, 2.94, 0xe4e1ce)
+  add(new T.BoxGeometry(1.8, 0.27, 3.42).translate(0, 3, -0.92), 0x70808f)
+  for (const s of [-1, 1]) {
+    for (let k = -3; k <= 3; k++)
+      add(new T.BoxGeometry(0.052, 1.31, 0.087).translate(1.134 * s, 1.94, k * 1.32), 0x25313e)
+    for (const z of [-2.94, 2.94]) {
+      add(
+        new T.CylinderGeometry(0.487, 0.487, 0.26, 12)
+          .rotateZ(Math.PI / 2)
+          .translate(1.09 * s, 0.495, z),
+        0x17171b,
+      )
+      add(
+        new T.CylinderGeometry(0.274, 0.274, 0.28, 12).rotateZ(Math.PI / 2).translate(1.1 * s, 0.495, z),
+        0x9c9da3,
+      )
+    }
+    add(new T.BoxGeometry(0.39, 0.17, 0.06).translate(0.68 * s, 0.79, 4.9), 0xffebbc)
+    add(new T.BoxGeometry(0.175, 0.425, 0.06).translate(0.772 * s, 0.9, -4.89), 0xe42d1b)
+    add(new T.BoxGeometry(0.18, 0.38, 0.18).translate(s * 1.16, 2.24, 4.5), 0x14202b)
+  }
+  for (let i = -4; i <= 4; i++)
+    add(new T.BoxGeometry(0.108, 0.12, 0.07).translate(i * 0.135, 2.68, 4.895), 0xffac45)
+  const geometry = merge(sections)
+  geometry.setAttribute('color', new T.Float32BufferAttribute(colors, 3))
+  const vehicles = new T.InstancedMesh(
+    geometry,
+    new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
+    48,
+  )
+  vehicles.castShadow = vehicles.receiveShadow = true
+  vehicles.frustumCulled = false
+  scene.add(vehicles)
+  return vehicles
 }

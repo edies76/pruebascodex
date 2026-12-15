@@ -24,6 +24,10 @@ const fs = require('node:fs'),
   const k = p.keyboard,
     m = p.mouse,
     wait = (t) => p.waitForTimeout(t)
+  if (process.env.BENCH_HTML)
+    await p.route('http://localhost:3000/', (r) =>
+      r.fulfill({ body: fs.readFileSync(process.env.BENCH_HTML), contentType: 'text/html' }),
+    )
   await p.goto('http://localhost:3000')
   await p.click('#start')
   await p.waitForSelector('#hud', { state: 'visible' })
@@ -74,6 +78,7 @@ const fs = require('node:fs'),
   await k.up('w')
   console.log(result.renderer)
   fs.writeFileSync(out + '/frames.json', JSON.stringify(result, null, 2))
+  assert.deepEqual(errors, [])
   if (process.argv.includes('bench')) return b.close()
   const c = await p.context().newCDPSession(p)
   let n = 0,
@@ -155,6 +160,18 @@ const fs = require('node:fs'),
     await step('alas', 1140)
     await k.press('h')
     await p.waitForSelector('#photo', { state: 'visible' })
+    await k.press('Comma')
+    await k.press('Comma')
+    const offset = await p.locator('#position').innerText()
+    assert(offset.startsWith('-'))
+    await k.press('Period')
+    await k.press('l')
+    await k.press('Space')
+    await wait(450)
+    if ((await p.locator('#repeat').innerText()) === 'Repetir') await k.press('Space')
+    await wait(1700)
+    await k.press('End')
+    assert.equal(await p.locator('#position').innerText(), '0,00 s')
     await m.move(1530, 98)
     await m.wheel(0, -150)
     await k.press('w')
@@ -169,12 +186,34 @@ const fs = require('node:fs'),
     await m.down()
     await step('captura', 710)
     await m.up()
-    for (const label of ['Café Pórtico', 'Parque del Este', 'Distrito de las Artes']) {
+    await k.press('r')
+    await k.press('Space')
+    await k.down('d')
+    await k.down('f')
+    await step('giro libre', 410)
+    await k.down('w')
+    await step('tirabuzón', 600)
+    await k.up('d')
+    await k.up('w')
+    await k.up('f')
+    await m.down()
+    await step('salida a red', 1040)
+    await m.up()
+    for (const label of [
+      'Café Pórtico',
+      'Parque del Este',
+      'Circuito de parkour',
+      'Distrito de las Artes',
+      'La Bolsa · pasarela',
+      'Barrio de los Olmos',
+      'Muelle sur',
+      'Puente de los Vientos',
+    ]) {
       await k.press('p')
       await p.getByText(label, { exact: true }).click()
       await step(label, 370)
       await k.down('w')
-      if (label.startsWith('Parque')) {
+      if (label.startsWith('Circuito')) {
         await k.down('Shift')
         await wait(690)
         await k.down('c')
@@ -182,11 +221,41 @@ const fs = require('node:fs'),
         await k.up('c')
         await k.up('Shift')
       }
+      if (label === 'Muelle sur' || label.startsWith('Puente')) {
+        await k.down('Shift')
+        await wait(label === 'Muelle sur' ? 2350 : 1200)
+        await k.up('Shift')
+      }
       await wait(label.startsWith('Café') ? 1350 : 480)
       await k.up('w')
       await k.press('v')
       await step('saludo', 930)
     }
+  }
+  if (!process.argv.includes('classic')) {
+    await k.press('p')
+    await p.getByText('Desafíos', { exact: true }).click()
+    await p.getByText('Tres figuras en el aire', { exact: true }).click()
+    await k.press('Space')
+    await k.down('f')
+    await p.waitForFunction(() => document.querySelector('#timer').innerText.includes('FIGURAS'))
+    await wait(295)
+    await k.down('d')
+    await p.waitForFunction(() => document.querySelector('#timer').innerText.includes('1 / 3'), null, {
+      timeout: 4500,
+    })
+    await wait(295)
+    await k.down('w')
+    await p.waitForFunction(
+      () => /récord|Meta/i.test(document.querySelector('#timer').innerText),
+      null,
+      { timeout: 4500 },
+    )
+    await step('desafío', 610)
+    await k.up('w')
+    await k.up('d')
+    await k.up('f')
+    console.log('Estilo', await p.locator('#timer').innerText())
   }
   await c.send('Page.stopScreencast')
   fs.writeFileSync(out + '/times.json', JSON.stringify(times))

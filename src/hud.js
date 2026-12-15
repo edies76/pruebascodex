@@ -47,7 +47,10 @@ export function instruments(mobile, bindings) {
       velocity = s.v.length()
     meter.textContent = Math.round(velocity * 3.6)
     bar.style.transform = 'scaleX(' + clamp(velocity / 62, 0.04, 1) + ')'
-    $('feedback').textContent = s.feedback + (s.chain > 1 ? '  ×' + s.chain : '')
+    $('feedback').textContent =
+      s.feedback && game.input.styleScore !== false
+        ? s.feedback + (s.chain > 1 ? '  ×' + s.chain : '')
+        : ''
     if (mobile) $('dive').textContent = s.ground || s.wall ? 'Carga' : 'Picado'
     const marker = $('marker'),
       pt = s.preview?.point.clone().project(game.camera)
@@ -104,7 +107,7 @@ export function instruments(mobile, bindings) {
       }
     }
 
-    if (active) tip(!mobile && s.justStarted ? 'Cruza los seis puntos dorados de la avenida' : '')
+    if (active) tip(!mobile && s.justStarted ? cap('Space') + ' Saltar' : '')
     else if (s.aim) {
       if (mobile) tip('Red para fijar · Tirón para acercarte')
       else if (!s.aimHit) tip('Apunta a una superficie cercana')

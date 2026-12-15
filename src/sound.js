@@ -2,6 +2,11 @@
 // wind and loaded webbing follow physical state, independently of frame rate.
 const profiles = {
   zip: [640, 128, 0.28, 0.13, 2800],
+  wings: [195, 59, 0.54, 0.11, 2400],
+  windup: [155, 440, 0.28, 0.045, 3200],
+  wood: [195, 108, 0.174, 0.095, 740],
+  roof: [234, 84, 0.136, 0.068, 2380],
+  scrape: [176, 62, 0.154, 0.057, 3290],
   perfect: [490, 910, 0.24, 0.06, 0],
   web: [1670, 160, 0.16, 0.115, 4800],
   off: [260, 75, 0.17, 0.045, 1600],
@@ -30,6 +35,10 @@ export function soundscape() {
     voices,
     cloth,
     panner,
+    wallPan,
+    wallAir,
+    servo,
+    surf,
     enabled = true
   function start() {
     if (ctx) {
@@ -70,7 +79,11 @@ export function soundscape() {
       source.start(0, Math.random() * 2)
       return { g: g.gain, f: f.frequency, rate: source.playbackRate }
     }
+    wallAir = layer(730, 'bandpass', true)
+    wallPan = panner
     engine = layer(140, 'lowpass', true)
+    servo = layer(1260, 'bandpass')
+    surf = layer(600, 'lowpass')
     city = layer(510, 'lowpass')
     voices = layer(330, 'bandpass')
     cloth = layer(1760, 'bandpass')
@@ -98,6 +111,24 @@ export function soundscape() {
       source.connect(g).connect(master)
     }
     envelope(osc, loudness, duration)
+    // Separate material transients from the slower body of each sound.
+    const partials = {
+      wood: [344, 496],
+      web: [3450, 2700],
+      off: [798, 413],
+      wings: [173, 215],
+      taut: [470, 514],
+      roof: [590, 963],
+      windup: [630, 1170],
+    }
+    for (const hz of partials[id] || []) {
+      const pluck = ctx.createOscillator()
+      pluck.frequency.setValueAtTime(hz * bend, now)
+      pluck.frequency.exponentialRampToValueAtTime(hz * (id === 'windup' ? 1.36 : 0.78), now + duration)
+      envelope(pluck, loudness * 0.32, duration * 0.73)
+      pluck.start(now + 0.006)
+      pluck.stop(now + duration)
+    }
     osc.start()
     osc.stop(now + duration)
     if (hz) {
@@ -142,6 +173,25 @@ export function soundscape() {
       engine.rate.setTargetAtTime(Math.max(0.45, 1 - doppler / 100), t, 0.09)
     }
     engine.g.setTargetAtTime((1 - dist / 23) * (indoor ? 0.08 : 0.38), t, 0.145)
+    let closest = 10,
+      side = 0
+    if (s && level > 0.15)
+      for (const b of s.contacts) {
+        if (b.y < p.y - 1 || b.base > p.y + 1 || b.w + b.d < 7) continue
+        const dx = Math.max(b.x0 - p.x, Math.min(b.x1 - p.x, 0)),
+          dz = Math.max(b.z0 - p.z, Math.min(b.z1 - p.z, 0))
+        const r = Math.hypot(dx, dz)
+        if (r < closest) {
+          closest = r
+          side = (dz * s.view.x - dx * s.view.z) / Math.max(0.1, r)
+        }
+      }
+    wallPan.pan.setTargetAtTime(Math.min(1, Math.max(-1, side)), t, 0.052)
+    wallAir.g.setTargetAtTime((1 - closest / 10) * level * 0.33, t, 0.072)
+    wallAir.f.setTargetAtTime(486 + level * 1380, t, 0.075)
+    surf.g.setTargetAtTime(p?.z > 480 ? street * (0.128 + 0.037 * Math.sin(1.47 * t)) : 0, t, 0.47)
+    servo.g.setTargetAtTime(s?.spool ? 0.053 : 0, t, 0.08)
+    servo.f.setTargetAtTime(985 + 385 * Math.sin(48 * t), t, 0.02)
     city.g.setTargetAtTime(street * (indoor ? 0.025 : 0.091), t, 0.42)
     voices.g.setTargetAtTime(indoor ? 0.098 * (0.85 + 0.15 * Math.sin(t * 7)) : street * 0.018, t, 0.48)
     voices.f.setTargetAtTime(385 + 83 * Math.sin(5 * t) + 53 * Math.cos(13 * t), t, 0.08)

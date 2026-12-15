@@ -102,7 +102,12 @@ function cloth(kind) {
  vec3 dx=dFdx(p),dy=dFdy(p);
  vec3 R1=cross(dy,N),R2=cross(N,dx);
  float magnitude=dot(dx,R1);
- float height=(kind>=7.?0.:.00053*ridge+.0004*belt)+.000083*fine*(bump+.8*grain);
+ float fold=0.;
+ if(kind==1.){
+    float joint=abs(q.x)>.28?abs(abs(q.x)-.406):min(abs(q.y-.031),abs(q.y+.475));
+    fold=exp(-joint*41.)*sin(q.y*315.+q.z*82.+abs(q.x)*34.);
+ }
+ float height=(kind>=7.?0.:.00061*ridge+.00052*belt)+.000083*fine*(bump+.8*grain)+.00077*fold;
  vec3 b=sign(magnitude)*(dFdx(height)*R1+dFdy(height)*R2);
  N=normalize(N-b/max(abs(magnitude),1.e-10));
  vec3 ink=vec3(.015,.012,.025);
@@ -115,6 +120,7 @@ function cloth(kind) {
    base+=vec3(.049,.042,.034)*stitch;
    base*=1.-.32*(1.-red)*smoothstep(.125,.153,abs(q.x));
  }
+ base*=1.+fold*.095;
  base=mix(base,ink,max(line*red,belt)*.94);
  if(kind==1.){
  vec2 v=vec2(abs(q.x),q.y-.304)*(q.z>0.?.94:1.5);
@@ -124,6 +130,9 @@ function cloth(kind) {
  logo=min(logo,leg(v,vec2(.01,-.004),vec2(.105,.004),vec2(.154,-.087)));
  logo=min(logo,leg(v,vec2(.01,-.021),vec2(.075,-.04),vec2(.116,-.147)));
  float feather=clamp(fwidth(logo)*.62,.0004,.003);
+ float emboss=.0018*(1.-smoothstep(-.002,.003+feather,logo));
+ vec3 edge=sign(magnitude)*(dFdx(emboss)*R1+dFdy(emboss)*R2);
+ N=normalize(N-edge/max(abs(magnitude),1.e-9));
  base=mix(base,ink,1.-smoothstep(.001,.003+feather,logo));
  base=mix(base,q.z>0.?vec3(.93,.015,.016):vec3(.005,.011,.018),1.-smoothstep(-feather,feather,logo));
  base+=vec3(.114,.058,.031)*(1.-smoothstep(.0,.0015,abs(logo+.0015)));
@@ -132,11 +141,11 @@ function cloth(kind) {
  if(kind==8.)base=vec3(.93,.96,1.);
  if(kind==9.)base=vec3(.69,.002,.014);
  if(kind==10.)base=vec3(.003,.004,.009);
- vec3 L=normalize(mix(vec3(.44,.65,-.81),vec3(-.86,.48,-.42),studio));
+ vec3 L=normalize(mix(vec3(-.052,.212,-1.),vec3(-.86,.48,-.42),studio));
  float fres=pow(1.-max(0.,dot(N,V)),3.);
  float key=max(0.,dot(N,L));
  float sky=.5+.5*N.y;
- vec3 fill=mix(vec3(.062,.06,.104),vec3(.55,.62,.88),sky)*(1.-studio*.38);
+ vec3 fill=mix(vec3(.091,.097,.145),vec3(.55,.62,.88),sky)*(1.-studio*.38);
  vec3 warm=vec3(1.,.49,.18);
  float spec=pow(max(dot(N,normalize(L+V)),0.),kind==8.?80.:24.);
  float rim=smoothstep(.14,.86,dot(N,L))*fres;
@@ -323,12 +332,23 @@ export function createHero() {
   }
   return {
     root,
+    pelvis,
+    refit() {
+      updateSkin(body, pelvis, limbs)
+    },
     pose,
     portrait,
     limbs,
     body,
     head,
+    focus(value) {
+      for (const lens of head.children) {
+        lens.scale.y = 1 - value * 0.29
+        lens.position.z = -value * 0.004
+      }
+    },
     studio() {
+      this.focus(0)
       mats.forEach((m) => (m.uniforms.studio.value = 1))
     },
     play() {

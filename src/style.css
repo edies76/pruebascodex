@@ -904,3 +904,64 @@ kbd {
     font-size: 15px;
   }
 }
+
+body.playing.economy #vignette,
+body.playing.economy #glow {
+  display: none;
+}
+body.playing.economy #view {
+  filter: none;
+}
+
+#photo {
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: 96vw;
+  width: max-content;
+  gap: 8px;
+}
+#photo span {
+  flex: 0 0 100%;
+  text-align: center;
+  color: #ccd9e7;
+  font-size: 14px;
+}
+#transport {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+}
+#transport button {
+  min-width: 34px;
+}
+#repeat {
+  width: 84px;
+  background: #a61e31 !important;
+}
+#position {
+  min-width: 78px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+@media (max-width: 640px) {
+  #photo {
+    font-size: 14px;
+    padding: 7px;
+  }
+  #photo span {
+    display: none;
+  }
+}
+
+#timeline {
+  accent-color: #ed4055;
+  flex: 0 0 100%;
+  margin: 0;
+  cursor: pointer;
+}
+#timer {
+  max-width: 85vw;
+  white-space: normal;
+  text-align: center;
+  width: max-content;
+}

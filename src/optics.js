@@ -59,7 +59,12 @@ export function cameraOrbit(game, world, draw) {
     cam = game.camera.clone()
   const offset = cam.position.clone().sub(center)
   const pose = new T.Spherical().setFromVector3(offset)
-  function orbit(dx = 0, dy = 0, zoom = 0, fov = 0) {
+  let time = game.state.time
+  function orbit(dx = 0, dy = 0, zoom = 0, fov = 0, frame) {
+    if (frame) {
+      center.copy(frame.p)
+      time = frame.time
+    }
     pose.theta -= dx * 0.005
     pose.phi = T.MathUtils.clamp(pose.phi - dy * 0.005, 0.09, Math.PI - 0.09)
     pose.radius = T.MathUtils.clamp(pose.radius + zoom, 0.88, 28)
@@ -73,7 +78,7 @@ export function cameraOrbit(game, world, draw) {
     cam.aspect = innerWidth / innerHeight
     cam.fov = T.MathUtils.clamp(cam.fov + fov, 18, 94)
     cam.updateProjectionMatrix()
-    world.update(cam, game.p, game.state.time)
+    world.update(cam, center, time, true)
     draw(cam)
   }
   orbit()

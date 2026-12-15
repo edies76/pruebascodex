@@ -1,3 +1,4 @@
+import { sprint, routes } from '../src/sprint.js'
 import { createWorld } from '../src/world.js'
 import { gameplay } from '../src/motion.js'
 import { createHero, V } from '../src/hero.js'
@@ -146,6 +147,17 @@ let count = 0,
   last,
   lowest = Infinity
 const anchors = new Set()
+// The existing 20-swing course must also satisfy both timed routes without
+// modifying anchors or injecting position changes for the test.
+const courses = [0, 4].map((index) => {
+  const timer = { style: {} },
+    indicator = { style: {} }
+  globalThis.document = { querySelector: (s) => (s === '#timer' ? timer : indicator) }
+  const route = sprint(g, () => {})
+  delete globalThis.document
+  route.start(routes[index])
+  return { route, timer }
+})
 for (let n = 0; n < 1400; n++) {
   const s = g.state
   assert(!(n > 5 && (s.wall || s.ground)) && Math.abs(g.p.z) < 576)
@@ -175,6 +187,7 @@ for (let n = 0; n < 1400; n++) {
     }
   }
   frames(1)
+  for (const { route } of courses) if (route.active) route.update(1 / 60)
   for (const l of hero.limbs) {
     for (const [from, to] of [
       [l.fore, l.palm],
@@ -190,6 +203,11 @@ for (let n = 0; n < 1400; n++) {
   if (count === 20) break
 }
 assert.equal(anchors.size, 20)
+for (const { route, timer } of courses) {
+  assert(!route.active)
+  assert.match(timer.textContent, /récord|Meta/)
+  console.log('Ruta de balanceo', timer.textContent)
+}
 assert(!g.state.swing)
 console.log(
   'OK · 20 arcos consecutivos con tensión en la avenida. Mínimo del centro',

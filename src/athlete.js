@@ -1,3 +1,4 @@
+import lod from '../art/lod.json' with { type: 'json' }
 import * as T from 'three'
 import data from '../art/athlete.json' with { type: 'json' }
 
@@ -39,6 +40,7 @@ export function suit(parent, material, tailor) {
   g.setIndex(data.t)
   tailor?.(g)
   g.computeVertexNormals()
+  if (tailor) g.setIndex(lod.body)
   const skin = new T.SkinnedMesh(g, material)
   const rest = data.bind.map((p) => new T.Vector3(...p))
   const bones = rest.map((v, i) => {

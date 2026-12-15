@@ -9,7 +9,7 @@ export function canopy() {
     const c = document.createElement('canvas')
     c.width = c.height = 512
     const ctx = c.getContext('2d')
-    for (let i = 0; i < 132; i++) {
+    for (let i = 0; i < 88; i++) {
       const a = random() * Math.PI * 2,
         r = Math.sqrt(random()) * 194
       const px = 256 + r * Math.cos(a),
@@ -20,7 +20,7 @@ export function canopy() {
       ctx.strokeStyle = '#626357'
       ctx.lineWidth = 1.8
       ctx.stroke()
-      for (let k = 0; k < 58; k++) {
+      for (let k = 0; k < 39; k++) {
         const u = random() * 2 * Math.PI,
           b = Math.sqrt(random()) * 45
         const x = px + Math.cos(u) * b,
@@ -28,7 +28,7 @@ export function canopy() {
         const gray = 76 + Math.floor(random() * 86 + (1 - y / 512) * 93)
         ctx.fillStyle = 'rgb(' + gray + ',' + gray + ',' + Math.round(gray * 0.87) + ')'
         ctx.beginPath()
-        ctx.ellipse(x, y, 4 + random() * 8, 2 + random() * 3, u, 0, 2 * Math.PI)
+        ctx.ellipse(x, y, 3 + random() * 7, 1.6 + random() * 3, u, 0, 2 * Math.PI)
         ctx.fill()
       }
     }
@@ -53,7 +53,25 @@ export function canopy() {
     map,
     alphaTest: 0.36,
     side: T.DoubleSide,
-    emissive: 0x111609,
+    emissive: 0x141d06,
   })
   return { geometry: mergeGeometries(parts), material }
+}
+
+// The branch basis inherits a trunk's narrow XZ scale and full height.
+export function branches() {
+  const parts = []
+  for (let i = 0; i < 5; i++) {
+    const a = i * 2.4
+    const g = new T.CylinderGeometry(0.12, 0.42, 1, 4, 1, true)
+    const p = g.attributes.position
+    for (let j = 0; j < p.count; j++) {
+      const v = p.getY(j) + 0.5,
+        r = (3.6 + i * 0.52) * v
+      p.setXYZ(j, p.getX(j) + Math.cos(a) * r, 0.03 + 0.061 * i + v * 0.43, p.getZ(j) + Math.sin(a) * r)
+    }
+    g.computeVertexNormals()
+    parts.push(g)
+  }
+  return mergeGeometries(parts)
 }

@@ -27,13 +27,18 @@ function wing(root, limb) {
   return (s) => {
     mesh.visible = s.glide
     if (!s.glide) return
+    const speed = s.v.length(),
+      slack = 1 - Math.min(1, speed / 32)
+    const air = 1 + 0.33 * s.bank * limb.s
     for (let i = 0; i < a.count; i++) {
       const u = g.attributes.uv.getX(i),
         w = g.attributes.uv.getY(i)
       start.lerpVectors(limb.arm.position, limb.palm.position, u)
       end.lerpVectors(limb.shin.position, limb.palm.position, u)
       v.lerpVectors(end, start, w)
-      v.z += Math.sin(w * Math.PI) * 0.075 + 0.018 * Math.sin(14 * u + s.time * 19) * (1 - w)
+      v.z +=
+        Math.sin(w * Math.PI) * (0.05 + 0.074 * slack) * air +
+        (0.01 + 0.028 * slack) * Math.sin(14 * u + s.time * (11 + 0.36 * speed) + limb.s) * (1 - w)
       v.y += (1 - w) * Math.sin(u * Math.PI) * (0.16 + 0.025 * Math.cos(u * 56.55))
       a.setXYZ(i, v.x, v.y, v.z)
     }
@@ -95,7 +100,7 @@ export function wake(scene, hero) {
   trail.frustumCulled = false
   scene.add(trail)
   return (s, reset) => {
-    const dt = Math.min(0.15, s.time - prevTime)
+    const dt = Math.max(0, Math.min(0.15, s.time - prevTime))
     prevTime = s.time
     wings.forEach((fn) => fn(s))
     if (reset || !s.effects) {
@@ -132,7 +137,9 @@ export function wake(scene, hero) {
     style.needsUpdate = xyz.needsUpdate = true
     j = 0
     const active =
-      s.effects && !s.aim && (s.diving || s.pull || s.glide || s.perfect > 0 || s.v.length() > 33)
+      s.effects &&
+      !s.aim &&
+      (s.flip || s.spiral || s.diving || s.pull || s.glide || s.perfect > 0 || s.v.length() > 33)
     for (let k = 0; k < 4; k++) {
       const l = hero.limbs[k % 2],
         h = paths[k]

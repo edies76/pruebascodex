@@ -1,3 +1,4 @@
+import lod from '../art/lod.json' with { type: 'json' }
 import * as T from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import profile from '../art/profile.json' with { type: 'json' }
@@ -24,6 +25,7 @@ function portrait(kind, skin, hair) {
   )
   face.setIndex(profile.t)
   face.computeVertexNormals()
+  face.setIndex(lod.face)
   const parts = [tint(face, skin)]
   const p = face.attributes.position,
     colors = face.attributes.color
@@ -38,7 +40,7 @@ function portrait(kind, skin, hair) {
     colors.setXYZ(i, skin.r * (lips ? 1 : shade), skin.g * shade, skin.b * shade)
   }
   function ellipsoid(x, y, z, w, h, d, c, tilt = 0) {
-    const g = new T.SphereGeometry(1, 12, 9).scale(w, h, d).rotateZ(tilt).translate(x, y, z)
+    const g = new T.SphereGeometry(1, 8, 6).scale(w, h, d).rotateZ(tilt).translate(x, y, z)
     parts.push(tint(g, new T.Color(c)))
   }
   for (const s of [-1, 1]) {
@@ -81,7 +83,11 @@ export function commuter(kind) {
   collar.position.set(0, 0.507, -0.03)
   body.add(collar)
   body.add(head)
-  root.add(body, hips)
+  const phone = new T.Mesh(
+    new T.BoxGeometry(0.078, 0.138, 0.019),
+    new T.MeshStandardMaterial({ color: 0x182232, roughness: 0.26 }),
+  )
+  root.add(body, hips, phone)
   root.rotation.y = Math.PI
   root.position.y = 1.012
   const animate = suit(root, cloth, (g) => {
@@ -137,6 +143,7 @@ export function commuter(kind) {
   return {
     root,
     update(t, dt, a, action, watch, p) {
+      phone.visible = a.phone && !watch
       const run = action === 'Run'
       amount = damp(amount, action === 'Walk' || run ? 1 : 0, 14, dt)
       hello = damp(hello, action === 'Victory' ? 1 : 0, 9, dt)
@@ -148,6 +155,7 @@ export function commuter(kind) {
       )
       hips.rotation.y = -body.rotation.y * 0.5
       head.rotation.set(watch ? 0.015 * clamp(p.y, -1, 5) : 0, Math.cos(t * 1.15 + a.x) * 0.085, 0)
+      if (phone.visible) head.rotation.x = -0.36
       root.position.y = 1.006 + amount * 0.029 * Math.cos(phase * Math.PI * 4)
       for (const l of limbs) {
         const s = l.s,
@@ -164,6 +172,16 @@ export function commuter(kind) {
           0,
           0,
         )
+        if (phone.visible && s === 1) {
+          e.copy(sh).add(V(0.061, -0.276, -0.061))
+          w.copy(e).add(V(-0.142, 0.168, -0.178))
+          phone.position.copy(w).add(V(-0.038, 0.072, -0.019))
+          phone.rotation.set(-0.42, 0.21, 0.09)
+        } else if (a.fixed && a.idle && !watch && s === -1) {
+          const beat = 0.5 + 0.5 * Math.sin(3 * t + a.kind)
+          e.copy(sh).add(V(-0.087, -0.243, -0.108))
+          w.copy(e).add(V(0.17, 0.16 * beat, -0.143))
+        }
         if (s === 1 && hello > 0) {
           e.lerp(sh.clone().add(V(0.213, 0.075, -0.148)), hello)
           w.lerp(e.clone().add(V(0.11 * Math.sin(17 * t), 0.257, -0.038)), hello)
