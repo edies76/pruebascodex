@@ -61,7 +61,7 @@ En **Ajustes → Anclaje** puedes elegir entre cuatro modalidades. Mantener el b
 | Ratón o flechas | Girar la cámara |
 | Espacio | Saltar al pulsar, impulsarse desde la red o rebotar al final de un tirón |
 | C | Dar cuerda en Experto. En el suelo, agacharse o deslizarse en carrera. Mantén C y pulsa Espacio para un salto cargado |
-| Clic izquierdo | Sujetar la telaraña. Suelta y vuelve a pulsar para cambiar de hilo |
+| Clic izquierdo | Mantener el mismo hilo incluso al rozar suelo o pasar sobre la cornisa. Si queda bloqueado, busca otro anclaje mientras mantengas el clic. Suelta para liberarte |
 | Clic derecho | Apuntar. Puedes disparar con el izquierdo sin soltar el derecho |
 | B o rueda | Alternar lados para el siguiente anclaje. Mueve la cámara para cancelar la selección |
 | Q | Acercarse al punto elegido |

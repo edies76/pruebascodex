@@ -142,6 +142,29 @@ export function findPerch(p, fwd, boxes) {
 // If the line crosses the far side of its support, route it around a vertical
 // edge. The two segments share the original length. No motor is involved.
 export function wrapEdge(p, anchor, box, length) {
+  // Unfold the roof and wall along the coping. The contact slides along
+  // the edge as the player rises above the original attachment point.
+  if (p.y > box.y && anchor.y < box.y) {
+    for (const [axis, along] of [
+      ['x', 'z'],
+      ['z', 'x'],
+    ]) {
+      for (const side of [0, 1]) {
+        const face = box[axis + side]
+        if (Math.abs(anchor[axis] - face) > 0.001) continue
+        const rise = box.y - anchor.y
+        const span = Math.hypot(p.y - box.y, p[axis] - face)
+        const edge = anchor.clone()
+        edge.y = box.y
+        edge[along] = clamp(
+          anchor[along] + ((p[along] - anchor[along]) * rise) / (rise + span),
+          box[along + '0'],
+          box[along + '1'],
+        )
+        if (length - edge.distanceTo(anchor) > 1.2) return edge
+      }
+    }
+  }
   let min = Infinity,
     result = null
   for (const x of [box.x0, box.x1])

@@ -449,6 +449,24 @@ export function createWorld(software = false) {
         lit.push([x + w * 0.31 * i, 5.69, z + d * 0.31 * j, 0.12, 0.14, 8, 0xffda92])
     for (let k = 0; k < 6; k++) add(x, 1 + k * 0.55, z, 3.2, 0.17, 3.2, 0xbe884c, k * 0.31)
   }
+  // Keep the original random stream for landmarks and traffic. Roll back
+  // the complete parcel, including its roof furniture and collision shapes.
+  const parcel = [
+    blocks,
+    styles,
+    buildings,
+    decor,
+    fine,
+    obstacles,
+    retail,
+    streetSigns,
+    lit,
+    ambient,
+    wood,
+    greens,
+    crowns,
+  ]
+  const gardens = []
   for (let i = -6; i < 6; i++)
     for (let j = -6; j < 6; j++) {
       const x = i * 80 + 40,
@@ -552,6 +570,18 @@ export function createWorld(software = false) {
           lit.push([a, 198, b, 1.3, 1, 1.3, 0xff253d])
           continue
         }
+        const central = Math.abs(x) < 50
+        const keep =
+          special ||
+          (central && Math.abs(b) < 40) ||
+          (i === 1 && j === 1 && k === 0) ||
+          (i === -1 && j === 0 && k === 3)
+        const vacant =
+          !keep &&
+          (central
+            ? Math.abs(a) > 30 && (b < 0 || Math.abs(b) < 80 || k < 2)
+            : (k + 3 * i + 5 * j + 100) % count === 0)
+        const mark = vacant && parcel.map((list) => list.length)
         if (
           (i === 0 && j === -1 && k === 2) ||
           (i === -1 && j === 0 && k === 3) ||
@@ -560,8 +590,23 @@ export function createWorld(software = false) {
           lobby(a, b, w, d, h, style, c)
         else tower(a, b, w, d, 0, h, style, c)
         roof(a, b, w, d, h)
+        if (vacant) {
+          parcel.forEach((list, n) => (list.length = mark[n]))
+          gardens.push([a, b, w, d])
+        }
       }
     }
+  const citySeed = seed
+  for (const [x, z, w, d] of gardens) {
+    add(x, 0.213, z, w, 0.02, d, 0x78994d)
+    add(x, 0.231, z, w, 0.02, 3.8, 0xcbb999)
+    add(x, 0.231, z, 3.8, 0.02, d, 0xcbb999)
+    for (const sign of [-1, 1])
+      for (const side of [-1, 1]) {
+        shrub(x + sign * (w * 0.5 - 4), z + side * (d * 0.5 - 4), 4 + rand() * 3)
+      }
+  }
+  seed = citySeed
   for (let i = 0; i < 700; i++) {
     const side = choose([-1, 1]),
       k = rand() < 0.5

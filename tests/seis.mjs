@@ -77,3 +77,27 @@ assert.notDeepEqual(frames[0].urban, frames[1].urban)
 assert.equal(live, JSON.stringify(world.traffic))
 history.close()
 console.log('OK · Repetición de coches, peatones y luz sin alterar la simulación.')
+
+world.update = () => {}
+for (const keys of [{}, { KeyW: true }, { KeyW: true, ShiftLeft: true }]) {
+  g.reset()
+  Object.assign(u, { hold: true, keys, assist: true })
+  g.tick(1 / 60)
+  const original = g.state.anchor
+  assert(original)
+  let edge = false
+  for (let i = 1; i < 720; i++) {
+    g.tick(1 / 60)
+    assert.equal(g.state.anchor, original, 'El clic sostenido debe conservar el anclaje')
+    if (g.state.pivot?.y === 112) edge = true
+  }
+  if (keys.ShiftLeft) assert(edge)
+  u.hold = false
+  g.tick(1 / 60)
+  assert(!g.state.anchor)
+}
+console.log(
+  'OK · 12 segundos sin soltar el mismo hilo, también al cruzar la cornisa.',
+  world.buildings.length,
+  'volúmenes urbanos',
+)

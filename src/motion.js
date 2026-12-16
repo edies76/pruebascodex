@@ -68,6 +68,7 @@ export function gameplay(world, hero, fx) {
     coyote
   let elbow2 = null,
     fixedLength = 0
+  let retryAt = 0
   let takeoff, pivot, anchor, owner, rope, tension, age, hand, pull, destination, refresh, pressed
   let jumpBuffer,
     jumpTime,
@@ -175,6 +176,7 @@ export function gameplay(world, hero, fx) {
     input.fire = input.wave = input.cycle = false
     ground = true
     justStarted = !street
+    retryAt = 0
     pressed = diving = runWall = perched = false
     takeoff = 0
     elbow2 = null
@@ -226,6 +228,7 @@ export function gameplay(world, hero, fx) {
     // Preserve traversal of structural faces directly behind a pilaster.
     const parent =
       hit && hit.point.distanceTo(point) < 1.3 && normal.dot(hit.normal) > 0.95 ? hit.b : null
+    if (parent && Math.abs(hit.point.clone().sub(point).dot(normal)) < 0.1) return hit
     return {
       ...trim,
       b: parent || trim.b,
@@ -329,6 +332,7 @@ export function gameplay(world, hero, fx) {
       const high = move.dot(fwd) < -0.2
       const boost = snap ? 18 : clean ? 11 : 5
       detach()
+      retryAt = time + 0.36
       v.addScaledVector(fwd, high ? 1 : boost)
       v.y = Math.max(snap ? 17 : -Infinity, v.y + (high ? boost + 6 : 5.4))
       if (snap || clean) score(snap ? 'Rebote' : 'Impulso perfecto')
@@ -451,7 +455,7 @@ export function gameplay(world, hero, fx) {
       : 1.215
   }
   function touchDown(speed) {
-    if (anchor) detach()
+    if (anchor && !input.hold) detach()
     queued = null
     spiral = 0
     flip = jumpTime = 0
@@ -504,7 +508,7 @@ export function gameplay(world, hero, fx) {
       }
       const face = !b.kind || (b.kind === 'solid' && b.y - b.base > 3)
       const intentional = move.dot(n) < -0.48 && (sprint || (!anchor && approach < -1.2))
-      if (face && wallCool <= 0 && !wall && height > 0.46 && intentional && !pull) {
+      if (face && !anchor && wallCool <= 0 && !wall && height > 0.46 && intentional && !pull) {
         wall = { b, normal: n }
         ground = perched = false
         if (approach < -13) {
@@ -786,8 +790,13 @@ export function gameplay(world, hero, fx) {
       }
       // A quick jump and a cast may arrive between the same two frames.
       // Apply takeoff first so the jump cannot release the newly fired web.
-      if (held && (!pressed || input.fire) && !pull && !overhead) {
-        connect(query(fwd, x, 'web'), false, fwd)
+      // Retain a valid grip indefinitely. If an obstacle cuts the line or
+      // a cast misses, keep seeking a visible surface until button-up.
+      const fresh = !pressed || input.fire
+      if (held && !anchor && !overhead && (fresh || time >= retryAt)) {
+        const target = query(fwd, x, 'web')
+        if (fresh || target?.swing) connect(target, false, fwd)
+        retryAt = time + 0.09
         if (anchor) jumpBuffer = 0
       }
       if (ground || wall) {
@@ -828,7 +837,7 @@ export function gameplay(world, hero, fx) {
       zipStep(dt)
       if (!wall && !perched) collide(move, sprint)
     } else {
-      if (ground) {
+      if (ground && !anchor) {
         if (support?.kind === 'car') {
           p.x += support.vx * dt
           p.z += support.vz * dt
@@ -879,12 +888,16 @@ export function gameplay(world, hero, fx) {
           if (!takeoff) rope = p.distanceTo(anchor)
         }
         const old = tension
-        const rescue = input.assist === 'guided' && v.y < 0 && p.y + 0.32 * v.y < 5.8 && anchor?.y > p.y
+        const rescue =
+          (input.assist === 'guided' || (held && ground)) &&
+          v.y <= 0 &&
+          p.y + 0.32 * v.y < 5.8 &&
+          anchor?.y > p.y
         const expert = input.assist === 'expert'
         const shorten = expert ? 10.25 + 2.75 * clamp(tension / 48, 0, 1) : 10
         const winch =
           anchor && (sprint || rescue)
-            ? Math.min(sprint ? shorten : 7, Math.max(0, (rope - 5) / dt))
+            ? Math.min(sprint ? shorten : 7, Math.max(0, (rope - Math.max(5, fixedLength + 1.5)) / dt))
             : anchor && expert && k.KeyC
               ? -Math.min(7, Math.max(0, (88 - rope) / dt))
               : 0
@@ -909,7 +922,7 @@ export function gameplay(world, hero, fx) {
         if (anchor && !takeoff) {
           const blocked = cast(p, anchor.clone().sub(p), owner) < 0.99995
           if (!blocked) pivot = elbow2 = null
-          else if (!pivot || cast(p, pivot.clone().sub(p), owner) < 0.9999) {
+          else if (!pivot || pivot.y === owner.y || cast(p, pivot.clone().sub(p), owner) < 0.9999) {
             pivot = wrapEdge(p, anchor, owner, rope)
             elbow2 = null
             if (!pivot) {
