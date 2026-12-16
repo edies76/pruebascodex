@@ -1,3 +1,4 @@
+import { night } from './evening.js'
 import { suit } from './athlete.js'
 import * as T from 'three'
 function cat(t, a, b, c, d) {
@@ -9,7 +10,7 @@ const pi = Math.PI,
   side = V(1, 0, 0)
 function cloth(kind) {
   return new T.ShaderMaterial({
-    uniforms: { kind: { value: kind }, studio: { value: 1 } },
+    uniforms: { night, kind: { value: kind }, studio: { value: 1 } },
     vertexShader: `
  varying vec3 n,p,q; varying vec2 tex;
  #include <common>
@@ -42,7 +43,7 @@ function cloth(kind) {
   gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
  }`,
     fragmentShader: `
- varying vec3 n,p,q; varying vec2 tex; uniform float kind,studio;
+ varying vec3 n,p,q; varying vec2 tex; uniform float kind,studio,night;
  float grid(float a){return abs(fract(a+.5)-.5);}
  float hash(vec2 v){return fract(sin(dot(v,vec2(17.33,91.1)))*43758.5);}
  float leg(vec2 v,vec2 a,vec2 b,vec2 c){
@@ -61,10 +62,11 @@ function cloth(kind) {
    float panel=abs(x-.12+.07*cos(10.*y));
    float chest=.39+.22*x-.033*cos(x*27.);
    float front=smoothstep(-.015,.05,-z);
-   float edge=mix(.378-.10*x,.152+.98*x,front);
+   float edge=mix(.414-.16*x-.076*smoothstep(.107,.174,x),.18+.739*x,front);
+   edge+=.012*cos(31.*x);
    float sleeve=smoothstep(.216,.26,x);
    float trim=mix(y-edge,max(y-.28,x-.32),sleeve);
-   float waist=.027-abs(y-.043-.08*x);
+   float waist=.018-abs(y-.021-.239*x);
    float boot=-.531-y-.04*cos(x*32.);
    float path=max(max(trim,waist),boot);
    red=smoothstep(-.003,.003,path);
@@ -107,11 +109,11 @@ function cloth(kind) {
     float joint=abs(q.x)>.28?abs(abs(q.x)-.406):min(abs(q.y-.031),abs(q.y+.475));
     fold=exp(-joint*41.)*sin(q.y*315.+q.z*82.+abs(q.x)*34.);
  }
- float height=(kind>=7.?0.:.00061*ridge+.00052*belt)+.000083*fine*(bump+.8*grain)+.00077*fold;
+ float height=(kind>=7.?0.:.00098*ridge+.00093*belt)+.000083*fine*(bump+.8*grain)+.00077*fold;
  vec3 b=sign(magnitude)*(dFdx(height)*R1+dFdy(height)*R2);
  N=normalize(N-b/max(abs(magnitude),1.e-10));
  vec3 ink=vec3(.015,.012,.025);
- vec3 base=mix(vec3(.006,.036,.083),vec3(.6,.008,.019),red);
+ vec3 base=mix(vec3(.004,.026,.066),vec3(.534,.004,.014),red);
  if(kind==1.){
    float seam=abs(abs(q.x)-.13+.044*cos(q.y*14.));
    float panel=smoothstep(.001,.006,seam);
@@ -119,6 +121,12 @@ function cloth(kind) {
    base*=.52+.48*panel;
    base+=vec3(.049,.042,.034)*stitch;
    base*=1.-.32*(1.-red)*smoothstep(.125,.153,abs(q.x));
+ }
+ if(kind==1.){
+  float hex=length(fract(weave*.28+vec2(.5*mod(floor(weave.y*.28),2.),0.))-.5);
+  base*=1.-(.24-.13*red)*(1.-smoothstep(.19,.34,hex))*fine;
+  float piping=abs(abs(q.x)-.142-.021*sin(q.y*23.)+.024*smoothstep(.17,.32,q.y));
+  base+=vec3(.038,.092,.14)*(1.-smoothstep(.001,.0035,piping))*(1.-red);
  }
  base*=1.+fold*.095;
  base=mix(base,ink,max(line*red,belt)*.94);
@@ -130,11 +138,11 @@ function cloth(kind) {
  logo=min(logo,leg(v,vec2(.01,-.004),vec2(.105,.004),vec2(.154,-.087)));
  logo=min(logo,leg(v,vec2(.01,-.021),vec2(.075,-.04),vec2(.116,-.147)));
  float feather=clamp(fwidth(logo)*.62,.0004,.003);
- float emboss=.0018*(1.-smoothstep(-.002,.003+feather,logo));
+ float emboss=.0029*(1.-smoothstep(-.002,.003+feather,logo));
  vec3 edge=sign(magnitude)*(dFdx(emboss)*R1+dFdy(emboss)*R2);
  N=normalize(N-edge/max(abs(magnitude),1.e-9));
  base=mix(base,ink,1.-smoothstep(.001,.003+feather,logo));
- base=mix(base,q.z>0.?vec3(.93,.015,.016):vec3(.005,.011,.018),1.-smoothstep(-feather,feather,logo));
+ base=mix(base,q.z>0.?vec3(.94,.073,.035):vec3(.003,.009,.012),1.-smoothstep(-feather,feather,logo));
  base+=vec3(.114,.058,.031)*(1.-smoothstep(.0,.0015,abs(logo+.0015)));
  }
  if(kind==7.)base=ink;
@@ -142,7 +150,7 @@ function cloth(kind) {
  if(kind==9.)base=vec3(.69,.002,.014);
  if(kind==10.)base=vec3(.003,.004,.009);
  vec3 L=normalize(mix(vec3(-.052,.212,-1.),vec3(-.86,.48,-.42),studio));
- float fres=pow(1.-max(0.,dot(N,V)),3.);
+ float fres=pow(1.-clamp(dot(N,V),0.,1.),3.);
  float key=max(0.,dot(N,L));
  float sky=.5+.5*N.y;
  vec3 fill=mix(vec3(.091,.097,.145),vec3(.55,.62,.88),sky)*(1.-studio*.38);
@@ -151,11 +159,27 @@ function cloth(kind) {
  float rim=smoothstep(.14,.86,dot(N,L))*fres;
  vec3 col=base*(fill+key*warm*2.55)+warm*(spec*(.17+.31*red)+rim*1.55);
  col+=vec3(.23,.44,.84)*(pow(max(0.,dot(N,normalize(vec3(.58,.79,.25)+V))),18.)*.09+fres*.14)*sky;
+ // Cool skylight, warm street bounce and a narrow thread sheen at grazing angles.
+ vec3 edgeDir=normalize(vec3(.69,.51,-.56));
+ float rimKey=max(dot(N,edgeDir),0.);
+ float cold=pow(max(dot(N,normalize(edgeDir+V)),0.),31.);
+ float satin=pow(1.-clamp(dot(N,V),0.,1.),2.3);
+ float neon=night*(1.-studio*.24);
+ vec3 bounce=vec3(.86,.274,.063)*clamp(1.-p.y*.076,0.,1.)*(1.-sky);
+ vec3 dusk=base*(vec3(.234,.291,.456)+sky*.24+vec3(.55,.85,1.35)*key+bounce*.55);
+ dusk+=vec3(.314,.719,1.1)*(.27*cold+.62*rimKey*satin+.42*rim+.008*sky);
+ dusk+=vec3(.54,.141,.036)*satin*max(.0,-N.x+.22*N.y);
+ col=mix(col,dusk,neon);
+ col+=vec3(.31,.44,.66)*(.06+.16*(1.-red))*satin*(.42+sky);
+ col+=vec3(.53,.44,.341)*ridge*max(.0, dot(N,normalize(vec3(-.8,.7,.09))))*.12;
  if(kind==9.)col=vec3(.43,.006,.016)*(.58+key); if(kind==8.){
  vec3 R=reflect(-V,N);
  col=mix(vec3(.49,.64,.71),vec3(.98,.99,1.),smoothstep(-.52,.34,R.y));
  col+=.76*spec+.26*step(.91,fract(R.x*5.))*step(.0,R.y);
  col*=.93+.07*step(.24,fract((tex.y+tex.x)*24.));
+ col*=mix(vec3(1.),vec3(.65,.87,1.1),neon);
+ col+=vec3(.45,.62,.8)*pow(1.-abs(dot(N,V)),2.);
+
  }
  if(kind<7.)col*=.79+.21*smoothstep(.0,26.,p.y+100.*studio);
  if(kind==10.)col=vec3(.004,.003,.009);
@@ -242,7 +266,7 @@ export function createHero() {
     body,
   )
   head.position.set(0, 0.673, -0.028)
-  head.scale.set(0.94, 0.93, 0.94)
+  head.scale.set(0.924, 0.903, 0.952)
   for (const s of [-1, 1]) {
     for (const scale of [1, 0.76]) {
       // A curved lens follows the front of the mask
@@ -252,8 +276,8 @@ export function createHero() {
         const t = a.getX(i) + 0.5,
           j = a.getY(i) + 0.5
         const u = (t - 0.51) * scale + 0.51
-        const hi = -0.034 + 0.107 * u ** 1.4,
-          lo = hi - 0.078 * Math.pow(Math.sin(u * pi), 0.64)
+        const hi = -0.034 + 0.114 * u ** 1.48,
+          lo = hi - 0.081 * Math.pow(Math.sin(u * pi), 0.64)
         const y = (hi + lo) * 0.5 + (hi - lo) * (j - 0.5) * scale
         const angle = 0.127 + 1.08 * u
         const radius = Math.sqrt(1 - ((y - 0.012) / 0.166) ** 2)
@@ -282,7 +306,7 @@ export function createHero() {
   function pose(tilt, twist, roll, look, data) {
     body.rotation.set(tilt, twist, roll, 'YXZ')
     head.rotation.set(look[0], look[1], look[2] || 0, 'YXZ')
-    pelvis.rotation.set(tilt * 0.073, twist * 0.36, -roll * 0.34)
+    pelvis.rotation.set(tilt * 0.126, twist * 0.237, -roll * 0.54)
     for (const l of limbs) {
       const { s, arm, fore, thigh, shin, palm, boot } = l
       const shoulder = V(0.206 * s, 0.444, 0).applyQuaternion(body.quaternion),

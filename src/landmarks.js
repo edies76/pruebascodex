@@ -64,56 +64,6 @@ export function workshop(scene, software) {
   return { part, turn, curve, rod, finish }
 }
 
-// Avenue prints use custom vector originals. Keep the lettering legible at grazing angles.
-function mural(scene, b, side, theme, y, w, h) {
-  if (!b || typeof document === 'undefined') return
-  const c = document.createElement('canvas')
-  c.width = 512
-  c.height = 1024
-  const g = c.getContext('2d')
-  const [night, day, sun, title, tag] = [
-    ['#151c37', '#df4139', '#ffcb71', 'SOL', 'FESTIVAL   •   05   /   18'],
-    ['#0b2840', '#329eab', '#f7f2d1', 'MAREA', 'M U S E O   D E L   M A R'],
-    ['#281637', '#ae3375', '#ffac82', 'RITMO', 'S E S I O N E S   E N   V I V O'],
-  ][theme]
-  let grad = g.createLinearGradient(0, 20, 0, 920)
-  grad.addColorStop(0, day)
-  grad.addColorStop(1, night)
-  g.fillStyle = grad
-  g.fillRect(0, 0, 512, 1024)
-  g.fillStyle = sun
-  g.beginPath()
-  g.arc(255, 320, 193, 0, 2 * pi)
-  g.fill()
-  for (let i = 0; i < 20; i++) {
-    g.beginPath()
-    g.moveTo(-60, 440 + i * 12)
-    g.bezierCurveTo(200, 170 - i * 6, 345, 600 + i * 14, 575, 198 + i * 21)
-    g.lineTo(575, 1030)
-    g.lineTo(-60, 1030)
-    g.fillStyle = i % 2 ? night : day
-    g.fill()
-  }
-  g.fillStyle = sun
-  g.textAlign = 'center'
-  g.font = '44px "Barlow Condensed", sans-serif'
-  g.fillText('N  Y     /     0' + (theme + 1), 256, 83)
-  g.font = 'bold 202px Anton, sans-serif'
-  g.fillText(title, 256, 866, 455)
-  g.font = 'bold 26px sans-serif'
-  g.fillText(tag, 256, 948, 452)
-  g.lineWidth = 3
-  g.strokeStyle = sun
-  g.strokeRect(16, 16, 480, 992)
-  const map = new T.CanvasTexture(c)
-  map.colorSpace = T.SRGBColorSpace
-  map.anisotropy = 4
-  const mesh = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ map }))
-  mesh.rotation.y = (side * pi) / 2
-  mesh.position.set(b.x + side * (b.w / 2 + 0.64), y, b.z + (side ? 0 : b.d / 2 + 0.74))
-  mesh.userData.range = 270
-  scene.add(mesh)
-}
 export function landmarks(scene, software, buildings, add, solid, lit, greens, ambient, wood) {
   const { turn, curve, rod, part, finish } = workshop(scene, software)
   const deck = (x, z, w, d, top, thickness, c) => {
@@ -122,17 +72,6 @@ export function landmarks(scene, software, buildings, add, solid, lit, greens, a
   }
   const find = (x, z) =>
     buildings.find((b) => Math.abs(x - b.x) < 0.1 && Math.abs(z - b.z) < 0.1 && !b.base)
-  mural(scene, find(-26.15, -29.2), 0, 0, 69, 14, 29)
-  mural(
-    scene,
-    buildings.find((b) => b.x === 26.15 && b.z === 29.2),
-    -1,
-    1,
-    73,
-    12,
-    26,
-  )
-  mural(scene, find(-26.15, 29.2), 1, 2, 37, 10, 18)
   // The hour tower marks the historic quarter. Its clock is modelled on all four faces.
   const bell = find(-120, 125.2)
   if (bell) {

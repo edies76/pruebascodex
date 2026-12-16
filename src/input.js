@@ -17,6 +17,7 @@ const labels = {
   KeyV: 'Saludar',
   KeyH: 'Fotografía',
   KeyT: 'Contrarreloj',
+  KeyN: 'Noche · Atardecer',
   KeyG: 'Bajar a la calle',
   KeyR: 'Volver al mirador',
 }

@@ -3,7 +3,7 @@ import { shoreFloor } from './landmarks.js'
 import { gap, slide, indexOfSolids } from './spatial.js'
 import * as T from 'three'
 import { V } from './hero.js'
-import { cast, wrapEdge, visible, precise, assist, findPerch } from './traversal.js'
+import { cast, wrapPair, wrapEdge, visible, precise, assist, findPerch } from './traversal.js'
 import { pendulum } from './pendulum.js'
 import { choreography } from './choreography.js'
 const { damp, clamp } = T.MathUtils
@@ -54,7 +54,20 @@ export function gameplay(world, hero, fx) {
     clearance = 0,
     spiral = 0,
     spinHand = 1
-  let yaw, pitch, facing, bank, camRoll, lookTimer, ground, wall, support, wallCool, coyote
+  let swingFrame = 0,
+    yaw,
+    pitch,
+    facing,
+    bank,
+    camRoll,
+    lookTimer,
+    ground,
+    wall,
+    support,
+    wallCool,
+    coyote
+  let elbow2 = null,
+    fixedLength = 0
   let takeoff, pivot, anchor, owner, rope, tension, age, hand, pull, destination, refresh, pressed
   let jumpBuffer,
     jumpTime,
@@ -164,6 +177,8 @@ export function gameplay(world, hero, fx) {
     justStarted = !street
     pressed = diving = runWall = perched = false
     takeoff = 0
+    elbow2 = null
+    fixedLength = 0
     pivot = anchor = owner = wall = slings = support = destination = aimHit = post = null
     feedback = ''
     hand = -1
@@ -177,6 +192,7 @@ export function gameplay(world, hero, fx) {
     v.set(0, 0, 0)
     mode = street ? 'idle' : 'perch'
     refreshArea()
+    swingFrame = 0
     camera.fov = 58
     updateCamera(0, true)
     animate(state(), 0, true)
@@ -188,6 +204,8 @@ export function gameplay(world, hero, fx) {
       release = 0.46
     }
     takeoff = 0
+    elbow2 = null
+    fixedLength = 0
     pivot = anchor = owner = destination = null
     pull = tension = age = rope = 0
   }
@@ -260,7 +278,18 @@ export function gameplay(world, hero, fx) {
       if (out > 0) {
         v.addScaledVector(axis, out)
         if (v.length() < 1) v.copy(fwd).addScaledVector(axis, -axis.dot(fwd))
-        v.setLength(Math.min(speed, Math.hypot(v.length(), out * 0.86)))
+        v.setLength(
+          Math.min(
+            speed,
+            Math.hypot(
+              v.length(),
+              out *
+                (input.assist === 'expert'
+                  ? 0.33 + 0.63 * clamp(v.clone().normalize().dot(fwd), 0, 1)
+                  : 0.86),
+            ),
+          ),
+        )
         catchPulse = 0.38
         score('Recuperación')
         fx('taut')
@@ -625,7 +654,7 @@ export function gameplay(world, hero, fx) {
   const freePosition = V()
   function constrainContact() {
     const at = pivot || anchor
-    const length = rope - at.distanceTo(anchor)
+    const length = rope - fixedLength
     const radial = p.clone().sub(at)
     if (radial.lengthSq() <= length * length + 1e-8) return
     const normal = p.clone().sub(freePosition).normalize()
@@ -817,7 +846,7 @@ export function gameplay(world, hero, fx) {
                 : !moving
                   ? 16
                   : sprint
-                    ? 10
+                    ? 8.5
                     : 18
         brake = damp(brake, !moving || opposite ? clamp(planar(v) / 6, 0, 1) : 0, 14, dt)
         v.lerp(move.clone().multiplyScalar(target), 1 - Math.exp(-dt * damping))
@@ -840,7 +869,7 @@ export function gameplay(world, hero, fx) {
           const angle = Math.atan2(v.dot(right), v.dot(fwd))
           v.applyAxisAngle(UP, angle * (1 - Math.exp(-dt * z * (anchor ? 2.75 : 1.6))))
         }
-        force.copy(move).multiplyScalar(anchor ? 12 : 9 * control)
+        force.copy(move).multiplyScalar(anchor ? (input.assist === 'expert' ? 4 : 12) : 9 * control)
         // Cap the player's ability to pump at high speeds, never the existing momentum.
         if (speed > 40 && force.dot(v) > 0) force.multiplyScalar(clamp((56 - speed) / 16, 0, 1))
         force.y = (diving ? -57 : -25) + Math.max(0, -v.y - 38) ** 2 * 0.016
@@ -851,8 +880,26 @@ export function gameplay(world, hero, fx) {
         }
         const old = tension
         const rescue = input.assist === 'guided' && v.y < 0 && p.y + 0.32 * v.y < 5.8 && anchor?.y > p.y
+        const expert = input.assist === 'expert'
+        const shorten = expert ? 10.25 + 2.75 * clamp(tension / 48, 0, 1) : 10
         const winch =
-          anchor && (sprint || rescue) ? Math.min(sprint ? 10 : 7, Math.max(0, (rope - 5) / dt)) : 0
+          anchor && (sprint || rescue)
+            ? Math.min(sprint ? shorten : 7, Math.max(0, (rope - 5) / dt))
+            : anchor && expert && k.KeyC
+              ? -Math.min(7, Math.max(0, (88 - rope) / dt))
+              : 0
+        // Shortening a loaded rope conserves angular momentum in the tangent.
+        // Power is limited by how well the player faces the direction of travel.
+        if (expert && winch > 0 && tension > 0 && age > 0.08 && anchor) {
+          const radial = p
+            .clone()
+            .sub(pivot || anchor)
+            .normalize()
+          const tangent = v.clone().addScaledVector(radial, -v.dot(radial))
+          const drive = clamp(tangent.dot(fwd) / Math.max(1, tangent.length()), 0, 1)
+          const work = clamp((winch * dt) / Math.max(6, rope), 0, 0.024) * drive * drive
+          v.addScaledVector(tangent, Math.min(work, Math.max(0, (64 - speed) / 64)))
+        }
         if (winch && !spool) fx('windup')
         spool = !!winch
         if (anchor && !takeoff) {
@@ -861,11 +908,40 @@ export function gameplay(world, hero, fx) {
         }
         if (anchor && !takeoff) {
           const blocked = cast(p, anchor.clone().sub(p), owner) < 0.99995
-          if (!blocked) pivot = null
-          else if (!pivot) pivot = wrapEdge(p, anchor, owner, rope)
-          if (blocked && (!pivot || cast(p, pivot.clone().sub(p), owner) < 0.9999)) detach()
+          if (!blocked) pivot = elbow2 = null
+          else if (!pivot || cast(p, pivot.clone().sub(p), owner) < 0.9999) {
+            pivot = wrapEdge(p, anchor, owner, rope)
+            elbow2 = null
+            if (!pivot) {
+              const path = wrapPair(p, anchor, owner, rope)
+              if (path) [pivot, elbow2 = null] = path
+              else detach()
+            }
+          }
+          // A second building may occlude the first before the apex of a turn.
+          if (anchor) {
+            const ray = (pivot || anchor).clone().sub(p)
+            let hit = null,
+              first = 0.99995
+            for (const b of boxes) {
+              if (b === owner) continue
+              const t = cast(p, ray, b)
+              if (t < first) {
+                hit = b
+                first = t
+              }
+            }
+            if (hit && !pivot) {
+              const route = wrapPair(p, anchor, hit, rope)
+              if (route && visible(route.at(-1), anchor, boxes, owner)) [pivot, elbow2 = null] = route
+              else detach()
+            } else if (hit) detach()
+          }
+          fixedLength = pivot
+            ? pivot.distanceTo(elbow2 || anchor) + (elbow2 ? elbow2.distanceTo(anchor) : 0)
+            : 0
         }
-        const activeLength = rope - (pivot ? pivot.distanceTo(anchor) : 0)
+        const activeLength = rope - fixedLength
         if (anchor && !takeoff && activeLength < 1.2) detach()
         tension = integrate(p, v, force, dt, takeoff ? null : pivot || anchor, activeLength, winch)
         if (anchor) {
@@ -932,6 +1008,12 @@ export function gameplay(world, hero, fx) {
     const direction = fwd.clone().multiplyScalar(Math.cos(pitch))
     direction.y = -Math.sin(pitch)
     const target = p.clone()
+    swingFrame = damp(
+      swingFrame,
+      anchor && !pull && !input.aim && input.auto && lookTimer <= 0 ? 1 : 0,
+      9,
+      dt,
+    )
     const cinema = input.intensity * (1 - aimBlend) * (1 - perch)
     target.addScaledVector(right, cinema * clamp(v.dot(right) * 0.042, -0.6, 0.6))
     target.y += cinema * (clamp(v.y * 0.021, -0.84, 0.39) + (glide ? 0.28 : 0))
@@ -943,7 +1025,13 @@ export function gameplay(world, hero, fx) {
         cinema * (anchor ? -0.28 * hand * Math.min(1, age * 3) : glide ? 0.29 * bank : 0),
       )
     }
-    target.y += 0.39 - 0.68 * perch - 0.19 * impact - (crouch ? 0.65 : 0) - 0.46 * fall
+    target.y +=
+      0.17 * swingFrame * cinema +
+      0.39 -
+      0.68 * perch -
+      0.19 * impact -
+      (crouch ? 0.65 : 0) -
+      0.46 * fall
     target.addScaledVector(right, 0.48 * perch + 0.22 * bank * +!ground + 0.59 * aimBlend)
     const origin = p.clone()
     origin.y += crouch ? -0.32 : 0.22
@@ -953,7 +1041,8 @@ export function gameplay(world, hero, fx) {
     target.copy(origin).addScaledVector(offset, Math.max(0, max - 0.012))
     const dist = T.MathUtils.lerp(
       ((ground ? 3.85 : wall ? 4.18 : 3.38) +
-        factor * 0.96 -
+        factor * 0.66 -
+        0.65 * swingFrame * cinema -
         1.51 * perch +
         0.38 * load +
         (flip ? -0.36 : 0) +
@@ -973,7 +1062,7 @@ export function gameplay(world, hero, fx) {
         : V()
     wallOut.lerp(sideBoom, 1 - Math.exp(-dt * 12))
     if (!input.aim && lookTimer <= 0) delta.add(wallOut)
-    delta.y += (crouch ? -0.22 : 0.35) * (1 - aimBlend) + 0.85 * fall
+    delta.y += (crouch ? -0.22 : 0.35) * (1 - aimBlend) + 1.35 * fall - 0.83 * swingFrame * cinema
     max = 1
     for (const b of floorBoxes) max = Math.min(max, cast(target, delta, b, 0.14))
     boom = snap && dt === 0 && time === 0 ? max : Math.min(max, damp(boom, max, 4.8, dt))
@@ -996,10 +1085,10 @@ export function gameplay(world, hero, fx) {
     const wide =
       57 +
       6 * fall +
-      cinema * (factor * 17 + (pull ? 9 : 0) + Math.max(0, perfect) * 7) -
+      cinema * (factor * 15 + (pull ? 9 : 0) + Math.max(0, perfect) * 7) -
       7 * load -
       3 * perch
-    camera.fov = damp(camera.fov, input.aim ? 44 : wide, input.aim ? 15 : 6, dt)
+    camera.fov = damp(camera.fov, input.aim ? 44 : wide, input.aim ? 22 : 6, dt)
     camera.updateProjectionMatrix()
     const focus = target.addScaledVector(fwd, 0.89)
     if (input.aim) focus.copy(camera.position).add(direction)
@@ -1009,7 +1098,7 @@ export function gameplay(world, hero, fx) {
       camRoll,
       input.aim || !input.auto
         ? 0
-        : (anchor ? hand * (0.016 + 0.048 * Math.min(1, tension / 77)) : 0) -
+        : (anchor ? hand * (0.023 + 0.075 * Math.min(1, tension / 77)) : 0) -
             bank * (ground ? 0.018 : 0.074),
       6,
       dt,
@@ -1056,6 +1145,9 @@ export function gameplay(world, hero, fx) {
       anchor,
       takeoff,
       pivot,
+      elbow2,
+      fixedLength,
+      webContacts: boxes,
       age,
       hand,
       tension,
@@ -1078,7 +1170,13 @@ export function gameplay(world, hero, fx) {
       bank,
       facing,
       mode,
-      both: !!anchor && !pull && (!!input.keys.ShiftLeft || !!input.keys.ShiftRight || tension > 66),
+      both:
+        !!anchor &&
+        !pull &&
+        (!!input.keys.ShiftLeft ||
+          !!input.keys.ShiftRight ||
+          tension > 66 ||
+          (rope > 43 && age > 0.35 && v.y < -5)),
       view: camera.getWorldDirection(V()),
       effects: input.effects,
     }
@@ -1117,7 +1215,7 @@ export function gameplay(world, hero, fx) {
     },
     tick(dt) {
       const k = input.keys
-      const mult = (input.aim ? 0.56 : 1) * input.sensitivity
+      const mult = (input.aim ? (anchor || !ground ? 0.69 : 0.56) : 1) * input.sensitivity
       const horizontal = (+!!k.ArrowRight - +!!k.ArrowLeft) * dt * 2.23
       const vertical = (+!!k.ArrowDown - +!!k.ArrowUp) * dt * 1.57
       yaw += input.mx * 0.003 * mult + horizontal

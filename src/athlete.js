@@ -1,3 +1,4 @@
+import action from '../art/action.json' with { type: 'json' }
 import lod from '../art/lod.json' with { type: 'json' }
 import * as T from 'three'
 import data from '../art/athlete.json' with { type: 'json' }
@@ -32,9 +33,17 @@ export function suit(parent, material, tailor) {
       thigh = region(0.15, -0.264, 0.1, 0.168)
     vertex.setXYZ(
       i,
-      x * (1 + 0.036 * region(0.23, 0.443, 0.065, 0.085) - 0.045 * region(0.14, 0.147, 0.08, 0.1)),
+      x *
+        (1 +
+          (tailor ? 0.036 : 0.092) * region(0.23, 0.443, 0.065, 0.085) -
+          0.045 * region(0.14, 0.147, 0.08, 0.1)),
       y,
-      z * (1 + 0.093 * chest + 0.069 * thigh),
+      z *
+        (1 +
+          0.121 * chest +
+          0.093 * thigh +
+          0.1 * region(0.17, 0.407, 0.066, 0.059) +
+          0.045 * region(0.16, -0.55, 0.077, 0.116)),
     )
   }
   g.setIndex(data.t)
@@ -60,6 +69,11 @@ export function suit(parent, material, tailor) {
   const skeleton = new T.Skeleton(bones)
   skin.bind(skeleton)
   skin.normalizeSkinWeights()
+  if (!tailor) {
+    const full = g.index,
+      reduced = new T.Uint16BufferAttribute(action, 1)
+    skin.userData.detail = (enabled) => g.setIndex(enabled ? full : reduced)
+  }
   skin.frustumCulled = false
   skin.castShadow = true
   parent.add(skin)

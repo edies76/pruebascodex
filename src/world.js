@@ -1,3 +1,16 @@
+import { wheelGeometry } from './coachwork.js'
+import { occluders } from './visibility.js'
+import {
+  rainMirror,
+  headlights,
+  economical,
+  night,
+  indirectMap,
+  elevations,
+  vitrines,
+  spill,
+} from './evening.js'
+import { avenue } from './avenue.js'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
 import { landmarks } from './landmarks.js'
 import { drive, fleet, green, coaches } from './traffic.js'
@@ -6,16 +19,7 @@ import { architectureIndex } from './spatial.js'
 import { branches, canopy } from './foliage.js'
 import { citizens } from './people.js'
 import { dressCity } from './architecture.js'
-import {
-  lowTrim,
-  roofMap,
-  loadedMaps,
-  fastFacade,
-  surfaceMaps,
-  skyGLSL,
-  facadeGLSL,
-  streetGLSL,
-} from './materials.js'
+import { lowTrim, roofMap, loadedMaps, surfaceMaps, skyGLSL } from './materials.js'
 import * as T from 'three'
 import { V } from './hero.js'
 let seed = 22787
@@ -54,8 +58,8 @@ function makeSky(scene) {
    void main(){
     vec3 d=normalize(v);float a=max(0.,dot(d,sun));
     vec3 sky=daylight(d)*vec3(.89,.86,.85);
-    sky+=vec3(.53,.135,.031)*pow(a,90.)+vec3(.55,.38,.12)*pow(a,1100.);
-    sky=mix(sky,vec3(1.,1.,.93),smoothstep(.99969,.99972,a));
+    if(night<.5){sky+=vec3(.53,.135,.031)*pow(a,90.)+vec3(.55,.38,.12)*pow(a,1100.);
+    sky=mix(sky,vec3(1.,1.,.93),smoothstep(.99969,.99972,a));}
     gl_FragColor=vec4(sky,1.);
     #include <colorspace_fragment>
    }`,
@@ -64,147 +68,6 @@ function makeSky(scene) {
   scene.add(sky)
   sky.renderOrder = 10
   return sky
-}
-// Instanced towers share geometry. Instance dimensions set the window grid.
-function wallMaterial() {
-  const m = new T.MeshLambertMaterial()
-  m.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, surfaceMaps())
-    shader.vertexShader =
-      'varying vec3 wp,wn,sz,lp; varying float style; attribute float design;\n' +
-      shader.vertexShader.replace(
-        '#include <begin_vertex>',
-        `
-   #include <begin_vertex>
-   sz=vec3(instanceMatrix[0].x,instanceMatrix[1].y,instanceMatrix[2].z);
-   wp=(instanceMatrix*vec4(position,1.)).xyz;wn=normal;lp=position;style=design;
-  `,
-      )
-    shader.fragmentShader =
-      noise +
-      facadeGLSL +
-      'varying vec3 wp,wn,sz,lp; varying float style;\n' +
-      shader.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `
-  float height=lp.y+.5;
-  vec3 D=normalize(wp-cameraPosition);
-  vec3 R=reflect(D,wn);
-  vec3 L=normalize(vec3(-.052,.212,-1.));
-  if(abs(wn.y)<.1){
-   float glass=step(2.5,style);
-   float deco=step(.5,style)*step(style,1.5);
-   float side=abs(wn.x);
-   float width=mix(sz.x,sz.z,side);
-   vec2 size=vec2(width,sz.y);
-   vec2 dims=floor(size/vec2(mix(3.05,1.96,glass),3.65)+.5);
-   vec2 uv=vec2(mix(lp.x,lp.z,side)+.5,height);
-   vec2 cell=uv*dims;
-   vec2 loc=fract(cell),dist=min(loc,1.-loc);
-   vec2 id=floor(cell)+floor(sz.xz*5.);
-   float rnd=hash(id);
-   float wallX=mix(.21,.024,glass),wallY=mix(.173,.038,glass);
-   if(abs(style-2.)<.1){wallX=.108;wallY=.112;}
-   if(deco>.5){wallX=.156;wallY=.079;}
-   vec2 d=dist-vec2(wallX,wallY);
-   vec2 fw=max(fwidth(cell),vec2(.001));
-   vec2 pane=smoothstep(-fw,fw,d);
-   float win=pane.x*pane.y;
-   if(style<.5){
-     float arch=length(vec2(loc.x-.5,max(0.,loc.y-.61)*1.31));
-     win*=1.-smoothstep(.27,.29+fw.y,arch);
-   }
-   float brick=step(style,.1);
-   vec2 br=wp.xy+vec2(wp.z,0.);
-   br*=vec2(2.,6.);br.x+=.5*mod(floor(br.y),2.);
-   vec3 frame=detailStone(vec2(wp.x+wp.z,wp.y),outgoingLight,brick,wn,D);
-   frame*=1.+brick*(.18*hash(floor(br))-.18*step(.94,fract(br.y)));
-   frame*=.72+.28*smoothstep(.0,.075,abs(d.x));
-   frame*=.52+.48*smoothstep(.0,.085,abs(d.y)+deco*.12);
-   frame+=.055*step(.948,loc.y)*(1.-glass);
-   frame*=1.-.35*step(abs(loc.x-.5),.24)*deco;
-   float band=step(.44,style)*step(style,1.56)*step(.391,dist.x);
-   float ripple=(rnd-.5)*.009;
-   vec3 reflection=skyline(wp,wn,normalize(R+vec3(ripple,.002*loc.y,-ripple)),rnd);
-   float fres=pow(1.-abs(dot(wn,D)),3.);
-   vec3 glassCol=reflection*(vec3(.42,.59,.8)+vec3(.32,.24,.08)*glass)*(.49+.61*fres);
-   glassCol*=.67+.38*rnd;
-   vec2 roomUV=loc+vec2(mix(D.x,D.z,side),D.y)*.34/max(.32,abs(dot(D,wn)));
-   vec2 back=abs(roomUV-.5);
-   float inner=1.-smoothstep(.45,.51,max(back.x,back.y));
-   float blind=step(.83,rnd)*step(.48,roomUV.y)*step(.42,fract(roomUV.y*18.));
-   float shelf=step(.23,roomUV.y)*step(roomUV.y,.29)*step(.18,roomUV.x);
-   vec3 inside=mix(vec3(.034,.024,.022),vec3(.32,.163,.073),rnd*rnd);
-   inside+=vec3(.48,.36,.21)*step(.84,roomUV.y)*step(.33,roomUV.x)*step(roomUV.x,.67);
-   inside*=.73+.27*inner-.56*shelf;
-   glassCol=mix(glassCol,inside,.41*(1.-fres));
-   glassCol+=.066*blind;
-   frame*=.78+.22*smoothstep(.01,.25,dist.x)+.07*noise((wp.xz+wp.y)*.62);
-   glassCol+=vec3(.9,.49,.23)*pow(max(dot(L,R),0.),29.)*.55;
-   float tower=1.-smoothstep(.0,.3,R.y);
-   float interior=step(.15,hash(id+114.))*step(.63,loc.y)*step(loc.y,.679);
-   glassCol+=vec3(.17,.144,.118)*interior*(1.-tower*.65);
-   glassCol*=1.-.34*step(.054,loc.x)*step(loc.x,.095);
-   glassCol+=vec3(.8,.4,.16)*pow(max(dot(L,R),0.),80.)*smoothstep(-.15,.18,R.y);
-   glassCol*=.68+.32*smoothstep(.0,.45,loc.x);
-   float shade=step(.85,hash(id+113.))*step(1.-loc.y,rnd);
-   glassCol+=vec3(.095,.076,.071)*shade;
-   if(rnd>.947)glassCol=mix(glassCol,vec3(1.,.54,.19)*(.3+.6*hash(id+26.)),.8);
-   glassCol*=.59+.41*smoothstep(.0,.072,min(d.x,d.y));
-   float mull=(1.-smoothstep(.009,.01+fw.x,abs(loc.x-.5)))*(1.-glass);
-   glassCol*=1.-.84*mull;
-   glassCol*=1.-.55*(1.-smoothstep(.012,.015+fw.y,abs(loc.y-.65)))*(1.-glass);
-   glassCol*=.85+.15*sin(28.*loc.y)*step(.68,rnd);
-   outgoingLight=mix(frame,glassCol,win);
-   outgoingLight+=vec3(.9,.51,.27)*pow(max(dot(L,D),0.),28.)*.08*smoothstep(-.3,.2,D.y);
-   outgoingLight+=vec3(.075,.041,.016)*smoothstep(.0,.08,loc.x)*step(loc.x,.115)*deco;
-   outgoingLight*=.94+.12*hash(floor(wp.xy*12.+wp.z*12.));
-   outgoingLight*=mix(.51,1.,smoothstep(.0,26.,wp.y));
-   outgoingLight*=1.-.37*exp(-.75*(1.-height)*sz.y);
-  }else{
-   vec2 uv=wp.xz;
-   float rim=min((.5-abs(lp.x))*sz.x,(.5-abs(lp.z))*sz.z);
-   outgoingLight=mix(outgoingLight,vec3(.091,.097,.124),.48)*(.88+.24*noise(uv*3.));
-   outgoingLight*=.43+.57*smoothstep(.0,1.3,rim);
-   outgoingLight*=.48+texture2D(stoneMap,uv/4.).rgb*1.6;
-   outgoingLight*=.78+.22*step(.013,min(fract(uv.x*.35),fract(uv.y*.35)));
-  }
-  #include <opaque_fragment>
-  `,
-      )
-  }
-  return m
-}
-function streetMat() {
-  const m = new T.MeshLambertMaterial({ color: 0x494f58 })
-  m.onBeforeCompile = (s) => {
-    Object.assign(s.uniforms, surfaceMaps())
-    s.vertexShader =
-      'varying vec3 wp;\n' +
-      s.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n wp=position;')
-    s.fragmentShader =
-      noise +
-      streetGLSL +
-      'varying vec3 wp;\n' +
-      s.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `
-   vec2 a=abs(mod(wp.xz+vec2(40.,48.),vec2(80.,96.))-vec2(40.,48.));
-   float u=min(a.x,a.y),v=max(a.x,a.y);
-   outgoingLight=asphalt(wp,outgoingLight,u);
-   outgoingLight+=.026*noise(wp.xz*.36)*smoothstep(.45,.94,normalize(cameraPosition-wp).z);
-   if(u<7.6){
-    if(v>12.){
-     if(abs(u-.14)<.063)outgoingLight+=vec3(.46,.26,.038);
-     if((abs(u-3.55)<.078&&fract(v/6.)<.46)||abs(u-7.3)<.106)outgoingLight+=.21;
-    }else if(v>8.&&fract(u*.84)>.48)outgoingLight+=.28;
-    if(abs(v-12.8)<.2)outgoingLight+=.22;
-   }
-   #include <opaque_fragment>
- `,
-      )
-  }
-  return m
 }
 const box = new T.BoxGeometry(),
   obj = new T.Object3D(),
@@ -227,7 +90,8 @@ function batch(scene, arr, material, geometry = box, cast = true) {
 }
 export function createWorld(software = false) {
   seed = 22787
-  if (software) for (const x of Object.values(surfaceMaps())) x.value.anisotropy = 1
+  if (software)
+    for (const x of Object.values(surfaceMaps())) if (x.value?.isTexture) x.value.anisotropy = 1
   const scene = new T.Scene(),
     sky = makeSky(scene)
   scene.background = new T.Color(0xffd6b3)
@@ -249,14 +113,14 @@ export function createWorld(software = false) {
   light.shadow.bias = -0.00019
   const ground = new T.Mesh(
     new T.PlaneGeometry(976, 1118).rotateX(-Math.PI / 2).translate(0, 0, -25),
-    streetMat(),
+    null,
   )
-  const road = ground.material
+
   const quickRoad = new T.ShaderMaterial({
-    uniforms: surfaceMaps(),
+    uniforms: { ...surfaceMaps() },
     vertexShader:
       'varying vec3 wp;void main(){wp=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
-    fragmentShader: `varying vec3 wp; uniform sampler2D roadMap;
+    fragmentShader: `varying vec3 wp; uniform sampler2D roadMap,roadNR,indirectMap,windows;uniform float night,wet;uniform sampler2D mirror;uniform mat4 mirrorVP;
     void main(){
       vec2 a=abs(mod(wp.xz+vec2(40.,48.),vec2(80.,96.))-vec2(40.,48.));
       float u=min(a.x,a.y),v=max(a.x,a.y);
@@ -270,10 +134,46 @@ export function createWorld(software = false) {
        if(abs(v-12.8)<.2)c+=.22;
       }
       vec3 delta=wp-cameraPosition;
-      gl_FragColor=vec4(mix(c,vec3(.49,.53,.6),1.-exp(-dot(delta,delta)*.00000273)),1.);
+      vec4 gi=texture2D(indirectMap,.5+wp.xz/1024.);
+      if(night>.5){
+       vec3 rough=texture2D(roadNR,wp.xz*.24).rgb;
+       vec3 d=normalize(delta);
+       vec2 p=wp.xz+vec2(3.1,2.8)*d.xz/max(.09,-d.y);
+       vec3 lamp=texture2D(indirectMap,.5+(p+rough.rg*1.13)/1024.).rgb;
+       vec3 reflection=texture2D(windows,p*.061+(rough.rg-.5)*.11).rgb;
+       c=c*(vec3(.096,.16,.298)+gi.rgb*1.67);
+       float fres=.13+.81*pow(1.-max(.0,-d.y),3.);
+       float film=clamp(1.13-.81*rough.b,.18,.87);
+       vec3 reflected=vec3(.036,.086,.186)+lamp*(.48+2.54*reflection);
+       if(wet>.001){
+         vec4 clip=mirrorVP*vec4(wp,1.);
+         vec2 uv=.5+.5*clip.xy/clip.w;
+         uv+=(rough.rg-.5)*vec2(.024,.148);
+         vec3 sampleColor=texture2D(mirror,clamp(uv,.002,.998)).rgb;
+         reflected=mix(reflected,2.1*sampleColor+lamp*.18,wet);
+       }
+       c+=fres*film*reflected;
+
+      }
+      gl_FragColor=vec4(mix(c*gi.a,mix(vec3(.49,.53,.6),vec3(.038,.088,.167),night),1.-exp(-dot(delta,delta)*.000006)),1.);
       #include <colorspace_fragment>
     }`,
   })
+  const lowRoad = new T.ShaderMaterial({
+    uniforms: quickRoad.uniforms,
+    vertexShader: quickRoad.vertexShader,
+    fragmentShader: quickRoad.fragmentShader
+      .replace(
+        'vec3 rough=texture2D(roadNR,wp.xz*.24).rgb;',
+        'vec3 rough=vec3(grain.r*2.1,grain.b*2.7,.83);',
+      )
+      .replace(
+        'vec3 reflection=texture2D(windows,p*.061+(rough.rg-.5)*.11).rgb;',
+        'vec3 reflection=.46*grain;',
+      )
+      .replace('if(wet>.001)', 'if(false)'),
+  })
+  ground.material = quickRoad
   ground.receiveShadow = true
   scene.add(ground)
   const sea = new T.Shape()
@@ -305,8 +205,8 @@ export function createWorld(software = false) {
       vec3 N=normalize(vec3(noise(q)-.5,4.,noise(q*1.84+wind)-.5));
       vec3 D=normalize(wp-cameraPosition),R=reflect(D,N);
       vec3 C=mix(vec3(.012,.113,.137),daylight(R),.16+.56*pow(1.-abs(dot(D,N)),4.));
-      C+=vec3(1.,.68,.34)*pow(max(dot(R,normalize(vec3(-.052,.212,-1.))),0.),190.);
-      gl_FragColor=vec4(mix(C,vec3(.53,.61,.71),smoothstep(230.,1100.,length(wp-cameraPosition))),1.);
+      C=mix(C,C*vec3(.35,.51,.67),night);C+=vec3(1.,.68,.34)*pow(max(dot(R,normalize(vec3(-.052,.212,-1.))),0.),190.);
+      gl_FragColor=vec4(mix(C,mix(vec3(.53,.61,.71),vec3(.04,.087,.157),night),smoothstep(230.,1100.,length(wp-cameraPosition))),1.);
       #include <colorspace_fragment>
      }`,
     }),
@@ -700,7 +600,8 @@ export function createWorld(software = false) {
   ])
     for (let i = data.length - 1; i >= 0; i--) {
       const z = data[i].z ?? data[i][2]
-      if (z > 484 && z < 610) {
+      const x = data[i].x ?? data[i][0]
+      if ((z > 484 && z < 610) || (Math.abs(x + 26.15) < 13.55 && Math.abs(z + 66.8) < 18.42)) {
         data.splice(i, 1)
         if (data === blocks) styles.splice(i, 1)
       }
@@ -710,6 +611,17 @@ export function createWorld(software = false) {
     if (x > 80 && z < 0) styles[i] = 3 + Number(i % 3 === 0)
     if (x < -80 && z > 0) styles[i] = i % 3 ? 0 : 1
     if (x > 80 && z > 96) styles[i] = i % 2 ? 0 : 2
+  }
+  for (const [i, [x, , z]] of blocks.entries()) {
+    const design = [0, 1, 3, 2, 2][styles[i]]
+    styles[i] =
+      x === -26.15 && z === 29.2
+        ? 3
+        : x === -26.15 && z === -29.2
+          ? 1
+          : x === 26.15 && Math.abs(z) === 29.2
+            ? 2
+            : design
   }
   const cafe = districts(scene, buildings, add, solid, lit, greens, ambient, wood, software)
   dressCity(buildings, add, detail, lit, greens, solid)
@@ -731,6 +643,7 @@ export function createWorld(software = false) {
     }
   }
   landmarks(scene, software, buildings, add, solid, lit, greens, ambient, wood)
+  const exhibit = avenue(scene, buildings, solid, add, lit, ambient, greens, software)
   const sites = scene.children.filter((e) => e.userData.range)
   for (const m of sites) {
     m.matrixAutoUpdate = false
@@ -739,8 +652,10 @@ export function createWorld(software = false) {
   const geo = box.clone()
   geo.setAttribute('design', new T.InstancedBufferAttribute(new Float32Array(styles), 1))
   surfaceMaps().roofMap = { value: roofMap(buildings) }
-  const fullFacade = wallMaterial(),
-    fast = fastFacade()
+  surfaceMaps().indirectMap = indirectMap(buildings, lit)
+  quickRoad.uniforms.indirectMap = surfaceMaps().indirectMap
+  const fullFacade = elevations(surfaceMaps(), true),
+    fast = economical(surfaceMaps())
   const walls = batch(scene, blocks, fullFacade, geo)
   const basic = new T.MeshLambertMaterial()
   const simple = lowTrim()
@@ -754,7 +669,7 @@ export function createWorld(software = false) {
         '#include <begin_vertex>\n vWorld=(instanceMatrix*vec4(position,1.)).xyz;vAxis=normal;',
       )
     shader.fragmentShader =
-      'uniform sampler2D stoneMap; varying vec3 vWorld; varying vec3 vAxis;\n' +
+      'uniform float night;uniform sampler2D stoneMap,indirectMap; varying vec3 vWorld; varying vec3 vAxis;\n' +
       shader.fragmentShader.replace(
         '#include <opaque_fragment>',
         `
@@ -766,6 +681,8 @@ export function createWorld(software = false) {
       if(vWorld.y>.34) outgoingLight+=vec3(.057,.075,.031);
       else {
       vec2 a=abs(mod(vWorld.xz+vec2(40.,48.),vec2(80.,96.))-vec2(40.,48.));
+      vec4 gi=texture2D(indirectMap,.5+vWorld.xz/1024.);
+      outgoingLight=(outgoingLight+night*gi.rgb*(.07+detail*.28))*(.5+.5*gi.a);
       vec2 joint=abs(fract(pos*.63)-.5);
       outgoingLight*=.59+.41*smoothstep(.004,.018,min(joint.x,joint.y));
       outgoingLight*=mix(1.,.48,smoothstep(9.,14.,min(a.x,a.y)));
@@ -782,39 +699,8 @@ export function createWorld(software = false) {
   const forks = batch(scene, branchData, basic, branches(), false)
   const tree = canopy()
   const leaves = batch(scene, crowns, tree.material, tree.geometry, true)
-  const windows = batch(scene, retail, new T.MeshPhongMaterial({ color: 0xffffff, shininess: 55 }))
-  windows.material.onBeforeCompile = (s) => {
-    s.vertexShader =
-      'varying vec3 wp;\n' +
-      s.vertexShader.replace(
-        '#include <begin_vertex>',
-        '#include <begin_vertex>\n wp=(instanceMatrix*vec4(position,1.)).xyz;',
-      )
-    s.fragmentShader =
-      noise +
-      'varying vec3 wp;\n' +
-      s.fragmentShader.replace(
-        '#include <opaque_fragment>',
-        `
-    vec3 ray=normalize(wp-cameraPosition);
-    float u=wp.x+wp.z;
-    float frame=smoothstep(.0,.06,abs(fract(u*.55)-.5));
-    vec2 uv=vec2(u,wp.y)+.96*vec2(ray.x+ray.z,ray.y);
-    float panes=hash(floor(uv*vec2(2.9,1.6)));
-    vec3 room=mix(vec3(.018,.021,.038),vec3(.22,.11,.055),panes)*step(fract(uv.y*3.6),.79);
-    room+=vec3(.68,.39,.16)*step(.91,fract(uv.x*.337))*step(1.,wp.y);
-    room*=.38+.62*smoothstep(.03,.13,fract(uv.y*1.6));
-    room+=vec3(.32,.15,.043)*step(.9,fract(uv.y*1.6));
-    room*=.43+.57*step(.07,fract(uv.x*2.9));
-    room+=vec3(.24,.21,.12)*step(2.6,uv.y);
-    room+=.09*step(.9,fract(uv.x*.63));
-    outgoingLight=(outgoingLight*.58+room*.68+vec3(.056,.066,.085)*(.5+ray.y))*frame;
-    if(abs(wp.y-2.85)<.042)outgoingLight=vec3(.014);
-    #include <opaque_fragment>
-  `,
-      )
-  }
-  const foliage = batch(scene, greens, basic, new T.IcosahedronGeometry(1, 1))
+  const windows = batch(scene, retail, vitrines(surfaceMaps()))
+  const foliage = batch(scene, greens, tree.material, tree.geometry)
   const shade = batch(
     scene,
     ambient,
@@ -881,12 +767,15 @@ export function createWorld(software = false) {
   const lamps = batch(scene, lit, new T.MeshBasicMaterial(), box, false)
   const crowd = citizens(scene, software)
   const traffic = []
-  const motion = population(scene, basic, crowd, software, traffic)
+  const halos = spill(scene, lit)
+  let level = 0
+  const motion = population(scene, basic, crowd, software, traffic, halos)
   // Compact the visible instances before upload. Keep nearby off-screen shadow casters.
   const viewer = V(),
     frustum = new T.Frustum(),
     vp = new T.Matrix4(),
     sphere = new T.Sphere()
+  const masks = occluders(buildings)
   function group(mesh, data, range) {
     const attrib = mesh.geometry.attributes.design
     const matrices = mesh.instanceMatrix.array.slice(),
@@ -909,7 +798,7 @@ export function createWorld(software = false) {
       cell.r = Math.max(cell.r, r + 56)
       // Cull details by the second largest dimension. A thin but tall beam stays visible.
       const mid = Math.max(Math.min(a[3], a[4]), Math.min(a[4], a[5]), Math.min(a[3], a[5]))
-      cell.items.push({ a, i, r, dist: 0, end: Math.max(30, mid * 168) + r })
+      cell.items.push({ a, i, r, dist: 0, end: Math.max(24, mid * 134) + r })
     }
     const ordered = [],
       sortCenter = V(Infinity, 0, 0)
@@ -919,7 +808,8 @@ export function createWorld(software = false) {
     return (p, economy) => {
       if (!mesh.visible) return
       visible.length = 0
-      const draw = range * (economy && !attrib ? 0.58 : 1)
+      const draw =
+        range * (economy && !attrib ? (mesh === trunks ? 0.404 : mesh === leaves ? 0.47 : 0.55) : 1)
       const shadows = !economy && mesh.castShadow
       // Front to back, with a stable ordering while inside a sector.
       if (attrib && sortCenter.distanceToSquared(p) > 24 ** 2) {
@@ -954,6 +844,8 @@ export function createWorld(software = false) {
             (economy || !mesh.castShadow || entry.dist > (95 + r) ** 2) &&
             !frustum.intersectsSphere(sphere)
           )
+            continue
+          if (economy && (mesh === walls || mesh === structures || mesh === windows) && masks.hidden(a))
             continue
           visible.push(entry)
         }
@@ -990,7 +882,7 @@ export function createWorld(software = false) {
     group(foliage, greens, software ? 108 : 161),
     group(shade, ambient, 60),
     group(trafficLights, signals, 146),
-    group(walls, blocks, software ? 760 : 925),
+    group(walls, blocks, software ? 640 : 925),
     group(structures, decor, software ? 158 : 216),
     group(details, fine, 116),
     group(leaves, crowns, software ? 134 : 217),
@@ -1009,20 +901,31 @@ export function createWorld(software = false) {
   water.renderOrder = 2
   return {
     scene,
+    reflect: rainMirror(ground),
     pick: architectureIndex([
       [decor, software ? 125 : 216, () => true],
       [fine, software ? 67 : 116, () => details.visible],
       [retail, 140, () => true],
       [lit, 78, () => true],
     ]),
-    ready: Promise.all([crowd.ready, loadedMaps()]).then(() => {
+    ready: Promise.all([exhibit.ready, crowd.ready, loadedMaps()]).then(() => {
       env.needsUpdate = true
     }),
     quality(q) {
+      level = q
+      scene.fog.color.set(night.value ? 0x385576 : 0xbabfcb)
+      scene.fog.density = night.value ? 0.00234 : 0.00165
+      hemi.color.set(night.value ? 0x92bcff : 0xd1e2ff)
+      hemi.groundColor.set(night.value ? 0xb68879 : 0x9293a7)
+      hemi.intensity = night.value ? 1.09 : 1.56
+      light.color.set(night.value ? 0x9acfff : 0xffcca1)
+      light.intensity = night.value ? 1.72 : 4.6
+      scene.environmentIntensity = night.value ? 0.235 : 0.72
+      tree.material.emissive.set(night.value ? 0x061007 : 0x141d06)
       scene.environment = q === 0 ? null : env
       const lamp = scene.getObjectByName('pendants')
       if (lamp) lamp.visible = q !== 0
-      ground.material = q === 0 ? quickRoad : road
+      ground.material = q === 0 ? lowRoad : quickRoad
       walls.material = q === 0 ? fast : fullFacade
       structures.material = q === 0 ? simple : cladding
       if (light.shadow.mapSize.x !== (q === 3 ? 4096 : 2048)) {
@@ -1040,8 +943,10 @@ export function createWorld(software = false) {
     obstacles,
     traffic,
     details,
-    update(cam, p, t, frozen = false) {
+    remember: motion.record,
+    update(cam, p, t, frozen = false, recording = null) {
       viewer.copy(cam.position)
+      if (!light.castShadow) masks.update(viewer)
       cam.updateMatrixWorld()
       frustum.setFromProjectionMatrix(vp.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse))
       for (const m of sites) {
@@ -1059,11 +964,16 @@ export function createWorld(software = false) {
         phase = green(t, true)
         trafficLights.material.color.set(phase ? 0x36ffd4 : 0xff3d23)
       }
-      if (!frozen) motion(t, p, frustum)
+      exhibit.update(viewer, frustum, level)
+      if (!frozen || recording) {
+        motion(t, p, frustum, recording)
+        halos.flush()
+      }
     },
   }
 }
-function population(scene, material, crowd, software, traffic) {
+function population(scene, material, crowd, software, traffic, halos) {
+  const beams = headlights(scene)
   const bodies = fleet(scene, software),
     buses = coaches(scene, mergeGeometries)
   const contacts = new T.InstancedMesh(
@@ -1096,9 +1006,10 @@ function population(scene, material, crowd, software, traffic) {
     a.line = vehicles.filter((b) => b.lane === a.lane && b.z === a.z && b.axis === a.axis)
     a.offset = -457 + ((a.line.indexOf(a) + 0.37) * 920) / a.line.length
     a.bus = i % 17 === 4
+    a.van = !a.bus && i % 9 === 5
     a.cruise = a.bus ? 9 : a.v
-    a.height = [1, 1.09, 0.91, 1.16][i % 4]
-    a.length = a.bus ? 2.24 : [1, 1.01, 0.9, 1.08][i % 4]
+    a.height = a.van ? 1.39 : [1, 1.09, 0.91, 1.16][i % 4]
+    a.length = a.bus ? 2.24 : a.van ? 1.16 : [1, 1.01, 0.9, 1.08][i % 4]
   }
   // Parked fleet uses the same bodywork and supports as moving vehicles.
   for (let i = -5; i <= 5; i++)
@@ -1165,7 +1076,29 @@ function population(scene, material, crowd, software, traffic) {
       })
     }
   walkers.push({ x: 11.3, home: 30, kind: 3, customer: true, offset: 0.78, v: 0, c: 0x816342 })
-  for (const w of walkers) w.phone = w.idle && w.kind % 2 === 0
+  for (const w of walkers) {
+    w.phone = w.idle && w.kind % 2 === 0
+    if (!w.fixed && !w.cross && !w.customer && Math.abs(w.x) < 13 && w.home >= -192 && w.home <= 96)
+      w.x = Math.sign(w.x) * (10.24 + 0.84 * w.offset)
+  }
+  // A pair of visitors surveying the armillary sphere.
+  for (const [i, x, z] of [
+    [0, -18, -63.7],
+    [1, -18.6, -62.6],
+    [2, -21, -74.6],
+  ])
+    walkers.push({
+      x,
+      home: z,
+      kind: i,
+      idle: true,
+      fixed: true,
+      offset: 0.2 * i,
+      v: 0,
+      c: 0x484256,
+      phone: i === 2,
+    })
+
   function pool(n, mat) {
     const m = new T.InstancedMesh(n === 1500 ? new T.IcosahedronGeometry(0.62, 0) : box, mat, n)
     m.castShadow = m.receiveShadow = true
@@ -1174,8 +1107,8 @@ function population(scene, material, crowd, software, traffic) {
     return m
   }
   const wheels = new T.InstancedMesh(
-    new T.CylinderGeometry(0.34, 0.34, 0.19, 12).rotateZ(Math.PI / 2),
-    material,
+    wheelGeometry(),
+    new T.MeshLambertMaterial({ vertexColors: true, side: T.DoubleSide }),
     1400,
   )
   wheels.frustumCulled = false
@@ -1185,7 +1118,63 @@ function population(scene, material, crowd, software, traffic) {
     people = pool(1500, material)
   const bounds = new T.Sphere(),
     rows = []
-  return (t, p, frustum) => {
+  // Keep the simulation untouched while scrubbing. A packed frame only
+  // includes traffic and pedestrians within rendering distance of the route.
+  const nearby = [],
+    pedestrians = [],
+    ghosts = vehicles.map((a) => ({ ...a })),
+    extras = walkers.map((a) => ({ ...a }))
+  const vehiclesAt = [],
+    peopleAt = []
+  vehicles.forEach((a, i) => (a.id = i))
+  walkers.forEach((a, i) => (a.id = i))
+  function record(frame) {
+    const n = nearby.length * 4 + pedestrians.length * 7
+    if (!frame.urban || frame.urban.length < n) frame.urban = new Float32Array(n + 48)
+    let i = 0
+    const data = frame.urban
+    for (const a of nearby) {
+      data[i++] = a.id
+      data[i++] = a.offset
+      data[i++] = a.v
+      data[i++] = a.pitch || 0
+    }
+    frame.cars = i
+    for (const a of pedestrians) {
+      data[i++] = a.id
+      data[i++] = a.x
+      data[i++] = a.z
+      data[i++] = a.heading
+      data[i++] = +!!a.idle
+      data[i++] = a.footX ?? a.x
+      data[i++] = a.waveUntil || 0
+    }
+    frame.used = i
+  }
+  function restore(f) {
+    vehiclesAt.length = peopleAt.length = 0
+    const data = f.urban
+    for (let i = 0; i < f.cars; i += 4) {
+      const a = ghosts[data[i]]
+      a.offset = data[i + 1]
+      a.v = data[i + 2]
+      a.pitch = data[i + 3]
+      vehiclesAt.push(a)
+    }
+    for (let i = f.cars; i < f.used; i += 7) {
+      const a = extras[data[i]]
+      a.x = data[i + 1]
+      a.z = data[i + 2]
+      a.heading = data[i + 3]
+      a.idle = !!data[i + 4]
+      a.footX = data[i + 5]
+      a.waveUntil = data[i + 6]
+      peopleAt.push(a)
+    }
+  }
+  function renderPopulation(t, p, frustum, replay) {
+    if (replay) restore(replay)
+    else nearby.length = pedestrians.length = 0
     let n = 0,
       j = 0,
       l = 0,
@@ -1193,17 +1182,23 @@ function population(scene, material, crowd, software, traffic) {
       bus = 0,
       contact = 0
     const dt = Math.min(0.2, Math.max(0, t - prevTime))
-    if (dt) drive(vehicles, t, dt, p)
-    prevTime = t
-    traffic.length = 0
-    for (const a of vehicles) {
+    if (!replay) {
+      if (dt) drive(vehicles, t, dt, p)
+      prevTime = t
+    }
+    beams.start()
+    bodies.start()
+    halos.reset()
+    if (!replay) traffic.length = 0
+    for (const a of replay ? vehiclesAt : vehicles) {
       const u = a.offset * a.lane,
         b = a.axis * (a.z ? 80 : 96) + (a.z ? -1 : 1) * a.lane * (a.parked ? 6.02 : 2.58)
       const x = a.z ? b : u,
         z = a.z ? u : b
       if (Math.abs(x - p.x) > (software ? 125 : 185) || Math.abs(z - p.z) > (software ? 125 : 185))
         continue
-      if (Math.abs(x - p.x) < 23 && Math.abs(z - p.z) < 23 && p.y < 12) {
+      if (!replay) nearby.push(a)
+      if (!replay && Math.abs(x - p.x) < 23 && Math.abs(z - p.z) < 23 && p.y < 12) {
         const w = a.z ? (a.bus ? 2.26 : 1.91) : 4.38 * a.length,
           d = a.z ? 4.38 * a.length : a.bus ? 2.26 : 1.91
         traffic.push({
@@ -1239,6 +1234,29 @@ function population(scene, material, crowd, software, traffic) {
           a.z ? 0 : Math.PI / 2,
         )
       }
+      if (Math.abs(x - p.x) + Math.abs(z - p.z) + p.y < 68) beams.add(a, x, z)
+      if (night.value && !a.parked)
+        for (const side of [-0.64, 0.64])
+          for (const dir of [-1, 1]) {
+            const forward = a.length * 2.25 * a.lane * dir
+            halos.car(x + (a.z ? side : forward), 0.74 * a.height, z + (a.z ? forward : side), dir > 0)
+          }
+      if (a.bus)
+        for (const side of [-0.79, 0.79])
+          for (const dir of [-1, 1]) {
+            const forward = 4.89 * a.lane * dir
+            setInstance(
+              lights,
+              l++,
+              x + (a.z ? side : forward),
+              0.75,
+              z + (a.z ? forward : side),
+              a.z ? 0.41 : 0.055,
+              0.17,
+              a.z ? 0.055 : 0.41,
+              dir === 1 ? 0xffefc4 : 0xf01119,
+            )
+          }
       if (a.bus) {
         setInstance(
           buses,
@@ -1272,90 +1290,82 @@ function population(scene, material, crowd, software, traffic) {
         car(0, 1.21, 0, 1.66, 0.56, 2.6, 0x2e3746)
         continue
       }
-      bodies.car(a, x, z)
-      car(0, 0.147, 0, 1.9, 0.071, 3.91, 0x12171e)
-      if ((p.x - x) ** 2 + (p.z - z) ** 2 < 20 ** 2) {
-        car(0, 0.682, 2.202 * a.lane, 0.749, 0.19, 0.031, 0x17212b)
-        for (let i = -1; i <= 1; i++)
-          car(0, 0.672 + i * 0.049, 2.224 * a.lane, 0.687, 0.013, 0.016, 0x939795)
+      const near = (p.x - x) ** 2 + (p.z - z) ** 2 + p.y ** 2 < (software ? 15 : 26) ** 2
+      bodies.car(a, x, z, near)
+      if (a.van) {
+        car(0, 1.66, -0.81 * a.lane, 1.83, 1.06, 3.13, a.c)
+        car(0, 1.72, -2.17 * a.lane, 1.51, 0.63, 0.065, 0x1e2e3a)
+        for (const s of [-1, 1]) car(s * 0.918, 1.53, -0.72 * a.lane, 0.04, 0.054, 2.87, 0xc0b18c)
       }
-      car(0, 0.53, 2.18 * a.lane, 0.87, 0.21, 0.048, 0x151720)
-      if (a.c === 0xfcb321) car(0, 1.62, 0, 0.74, 0.26, 0.34, 0xfff6cb, lights)
+      if (!near) car(0, 0.53, 2.18 * a.lane, 0.87, 0.21, 0.048, 0x151720)
+      if (!a.van && (a.c === 0xfcb321 || a.c === 0xfbba34))
+        car(0, 1.62, 0, 0.74, 0.26, 0.34, 0xfff6cb, lights)
       for (let s of [-1, 1]) {
         if (Math.hypot(x - p.x, z - p.z, p.y) < 77)
           for (let k of [-1, 1]) {
             let dx = k * 0.916,
               dz = s * 1.34 * a.length
-            setInstance(
-              wheels,
-              tire++,
-              x + (a.z ? dx : dz),
-              0.348,
-              z + (a.z ? dz : dx),
-              1,
-              1,
-              1,
-              0x141420,
-              a.z ? 0 : Math.PI / 2,
+            obj.position.set(x + (a.z ? dx : dz), 0.345, z + (a.z ? dz : dx))
+            obj.scale.setScalar(1)
+            obj.rotation.set(
+              (a.offset * a.lane * k) / 0.342,
+              (a.z ? 0 : -Math.PI / 2) + (k < 0 ? Math.PI : 0),
+              0,
+              'YXZ',
             )
-            setInstance(
-              wheels,
-              tire++,
-              x + (a.z ? dx : dz),
-              0.348,
-              z + (a.z ? dz : dx),
-              0.58,
-              1.09,
-              0.58,
-              0x88888b,
-              a.z ? 0 : Math.PI / 2,
-            )
+            obj.updateMatrix()
+            wheels.setMatrixAt(tire++, obj.matrix)
           }
+        car(0.944 * s, 1.052, 0.66 * a.lane, 0.212, 0.114, 0.155, a.c)
+        if (near) continue
         car(0, 0.393, s * 2.19, 1.87, 0.126, 0.14, 0x292a32)
         car(0, 0.584, s * 2.18, 0.55, 0.17, 0.04, 0xead594)
         car(0.83 * s, 1.16, -0.29 * a.lane, 0.052, 0.61, 0.116, 0x171c26)
-        car(0.94 * s, 1.05, 0.66 * a.lane, 0.28, 0.18, 0.16, a.c)
         car(s * 0.64, 0.72, a.lane * 2.19, 0.46, 0.13, 0.07, 0xffefa7, lights)
         car(s * 0.66, 0.72, -a.lane * 2.19, 0.49, 0.16, 0.07, a.v < 0.6 ? 0xff4228 : 0x931221, lights)
       }
     }
     bodies.finish()
+    beams.end()
     rows.length = 0
     bounds.radius = 1.45
-    for (const a of walkers) {
-      if (Math.abs(a.x - p.x) > 126 || Math.abs(a.home - p.z) > 166) continue
-      if (a.phase === undefined) a.phase = a.offset
-      const elapsed = Math.min(0.15, t - (a.previous ?? t))
-      a.previous = t
-      if (!a.idle && !(a.dist < 36)) a.phase += elapsed * (a.running ? 0.059 : 0.022)
-      a.z = a.home + (Math.abs((a.phase % 2) - 1) - 0.5) * 70
-      a.heading = a.idle ? (a.x > 0 ? -1.57 : 1.57) : a.phase % 2 < 1 ? Math.PI : 0
-      if (a.fixed) {
-        a.z = a.home
-        a.heading = a.x > 22 ? -Math.PI / 2 : a.kind % 2 ? 0 : Math.PI
-      }
-      if (a.cross) {
-        const clock = (t + 20 * (a.cross.id % 2)) % 40,
-          sign = clock < 20 ? 1 : -1
-        const u = T.MathUtils.clamp(((clock % 20) - 9.1) / 9.6, 0, 1)
-        a.x = a.cross.x + sign * (u * 20 - 10)
-        a.idle = u === 0 || u === 1
-        a.heading = (sign * Math.PI) / 2
-        a.z = a.home
-      }
-      if (a.customer) {
-        const u = t % 25
-        a.x = 11.25 + Math.min(8.88, Math.min(u, 25 - u) * 1.55)
-        a.z = 30
-        a.heading = u < 18.9 ? Math.PI / 2 : -Math.PI / 2
-        a.idle = u > 5.74 && u < 19.26
+    for (const a of replay ? peopleAt : walkers) {
+      if (!replay) {
+        if (Math.abs(a.x - p.x) > 126 || Math.abs(a.home - p.z) > 166) continue
+        if (a.phase === undefined) a.phase = a.offset
+        const elapsed = Math.min(0.15, t - (a.previous ?? t))
+        a.previous = t
+        if (!a.idle && !(a.dist < 36)) a.phase += elapsed * (a.running ? 0.059 : 0.022)
+        a.z = a.home + (Math.abs((a.phase % 2) - 1) - 0.5) * 70
+        a.heading = a.idle ? (a.x > 0 ? -1.57 : 1.57) : a.phase % 2 < 1 ? Math.PI : 0
+        if (a.fixed) {
+          a.z = a.home
+          a.heading = a.x > 22 ? -Math.PI / 2 : a.kind % 2 ? 0 : Math.PI
+        }
+        if (a.cross) {
+          const clock = (t + 20 * (a.cross.id % 2)) % 40,
+            sign = clock < 20 ? 1 : -1
+          const u = T.MathUtils.clamp(((clock % 20) - 9.1) / 9.6, 0, 1)
+          a.x = a.cross.x + sign * (u * 20 - 10)
+          a.idle = u === 0 || u === 1
+          a.heading = (sign * Math.PI) / 2
+          a.z = a.home
+        }
+        if (a.customer) {
+          const u = t % 25
+          a.x = 11.25 + Math.min(8.88, Math.min(u, 25 - u) * 1.55)
+          a.z = 29.06
+          a.heading = u < 18.9 ? Math.PI / 2 : -Math.PI / 2
+          a.idle = u > 5.74 && u < 19.26
+        }
       }
       a.dist = (a.x - p.x) ** 2 + (a.z - p.z) ** 2 + (p.y - 1.18) ** 2
       if (a.dist > (software ? 65 : 118) ** 2) continue
+      if (!replay) pedestrians.push(a)
       bounds.center.set(a.x, 1.2, a.z)
       if (frustum.intersectsSphere(bounds) || a.dist < 5) rows.push(a)
     }
-    const selected = crowd.update(rows, p, t)
+    const selected = crowd.update(rows, p, t, !!replay)
     for (const a of rows) {
       if (selected.has(a)) continue
       const z = a.z
@@ -1384,4 +1394,6 @@ function population(scene, material, crowd, software, traffic) {
         }
     }
   }
+  renderPopulation.record = record
+  return renderPopulation
 }

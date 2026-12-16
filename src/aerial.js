@@ -13,6 +13,22 @@ const arc = [
   [1.54, 1.12, 0.11, -0.36, 0.35, 0.36, -0.07, -0.47, 0.44, -0.38],
   [1.97, 0.28, 0.42, -0.19, 0.24, 0.48, 0.09, -0.28, 0.61, -0.31],
 ]
+// Complete body tracks in the same hip/knee/arm/spine coordinates as arc.
+// A long diving arc opens with trailing feet. A turn folds across the line.
+const reachArc = [
+  [0.34, -0.41, -0.83, -1.05, 0.46, -0.13, 0.22, 0.54, -0.53, 0.24],
+  [-0.44, -0.27, -0.69, -0.91, 0.54, 0.02, 0.21, 0.46, -0.39, 0.33],
+  [-0.39, 0.21, -0.57, -0.26, 0.31, 0.29, 0.22, 0.18, -0.27, 0.23],
+  [0.13, 0.89, -0.29, -0.56, 0.48, -0.16, 0.13, -0.26, 0.22, -0.12],
+  [1.63, 0.58, 0.28, -0.29, 0.33, 0.38, -0.05, -0.46, 0.66, -0.44],
+]
+const cornerArc = [
+  [0.51, 1.56, -0.61, -0.37, 0.23, 0.29, 0.25, 0.59, -0.46, 0.34],
+  [1.86, 0.37, -0.37, -0.83, 0.49, -0.03, 0.11, 0.72, -0.32, 0.58],
+  [1.53, -0.27, -0.41, -0.68, 0.39, -0.14, 0.32, 0.58, -0.24, 0.62],
+  [0.48, 1.87, -0.19, 0.13, 0.48, -0.17, -0.18, -0.48, 0.56, 0.09],
+  [1.27, 1.62, 0.36, -0.46, 0.19, 0.42, -0.26, -0.64, 0.92, -0.33],
+]
 const casts = [
   [
     [0.2, 0.23, -0.31, 0.53],
@@ -86,6 +102,17 @@ export function flight() {
     const arcPhase =
       0.5 + 0.43 * clamp(s.v.y / Math.max(13, speed * 0.76), -1, 1) - 0.14 * reach.dot(forward)
     const bow = curve(arc, arcPhase)
+    if (s.anchor) {
+      const lean = clamp(Math.abs(s.bank) * 0.92 + (s.pivot ? 0.84 : 0) + (34 - s.rope) * 0.043, 0, 1)
+      const lunge = clamp((s.rope - 23) / 26 + (speed - 18) * 0.028, 0, 1)
+      const dive = curve(reachArc, arcPhase),
+        hook = curve(cornerArc, arcPhase)
+      for (let i = 0; i < bow.length; i++) bow[i] = lerp(lerp(bow[i], dive[i], lunge), hook[i], lean)
+      const rebound = Math.sin(Math.PI * clamp(s.age / 0.49, 0, 1))
+      bow[7] += 0.29 * rebound
+      bow[8] -= 0.31 * rebound
+      bow[9] += 0.21 * rebound
+    }
     const cast = curve(throwTrack || casts[0], s.age / 0.165)
     const flare = curve(exit || exits[0], 1 - s.release / 0.46)
     const flex = Math.sin(Math.PI * clamp(s.catchPulse / 0.38, 0, 1))
@@ -99,8 +126,8 @@ export function flight() {
       clamp((s.v.y - 10) / 14, 0, 1) *
       clamp((speed - 22) / 9, 0, 1) *
       clamp(s.tension / 18, 0, 1) *
-      (s.both ? 1 : 0.18)
-    bow[8] += invert * 1.36
+      (s.both ? 1 : 0.54)
+    bow[8] += invert * 1.73
     bow[0] = lerp(bow[0], 1.9, invert)
     return { bow, cast, flare, low, flex }
   }

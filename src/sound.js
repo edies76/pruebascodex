@@ -1,3 +1,4 @@
+import { night } from './evening.js'
 // Layer a short filtered transient over the body of each sound. Sustained
 // wind and loaded webbing follow physical state, independently of frame rate.
 const profiles = {
@@ -39,6 +40,8 @@ export function soundscape() {
     wallAir,
     servo,
     surf,
+    chirp,
+    espresso,
     enabled = true
   function start() {
     if (ctx) {
@@ -83,6 +86,8 @@ export function soundscape() {
     wallPan = panner
     engine = layer(140, 'lowpass', true)
     servo = layer(1260, 'bandpass')
+    chirp = layer(3680, 'bandpass')
+    espresso = layer(2730, 'highpass')
     surf = layer(600, 'lowpass')
     city = layer(510, 'lowpass')
     voices = layer(330, 'bandpass')
@@ -192,6 +197,21 @@ export function soundscape() {
     surf.g.setTargetAtTime(p?.z > 480 ? street * (0.128 + 0.037 * Math.sin(1.47 * t)) : 0, t, 0.47)
     servo.g.setTargetAtTime(s?.spool ? 0.053 : 0, t, 0.08)
     servo.f.setTargetAtTime(985 + 385 * Math.sin(48 * t), t, 0.02)
+    const cluster = Math.pow(Math.max(0, Math.cos(1.72 * t + 0.82 * Math.sin(t))), 6)
+    chirp.g.setTargetAtTime(
+      night.value && !indoor ? street * 0.059 * cluster * (0.54 + 0.46 * Math.sin(t * 54)) : 0,
+      t,
+      0.014,
+    )
+    chirp.f.setTargetAtTime(3920 + 361 * Math.sin(9 * t), t, 0.024)
+    espresso.g.setTargetAtTime(
+      indoor && Math.abs(p.x - 22) < 8 && Math.abs(p.z - 30) < 8
+        ? 0.04 * Math.max(0, Math.sin(0.73 * t)) ** 6
+        : 0,
+      t,
+      0.11,
+    )
+    city.f.setTargetAtTime(night.value ? 318 : 626, t, 0.51)
     city.g.setTargetAtTime(street * (indoor ? 0.025 : 0.091), t, 0.42)
     voices.g.setTargetAtTime(indoor ? 0.098 * (0.85 + 0.15 * Math.sin(t * 7)) : street * 0.018, t, 0.48)
     voices.f.setTargetAtTime(385 + 83 * Math.sin(5 * t) + 53 * Math.cos(13 * t), t, 0.08)

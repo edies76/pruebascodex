@@ -478,7 +478,7 @@ body:not(.playing) #glow {
   display: none;
 }
 .playing #view {
-  filter: contrast(1.1) saturate(1.13);
+  filter: none;
 }
 @media (max-aspect-ratio: 1.05/1) {
   body {
@@ -964,4 +964,7 @@ body.playing.economy #view {
   white-space: normal;
   text-align: center;
   width: max-content;
+}
+.night #glow {
+  display: none;
 }

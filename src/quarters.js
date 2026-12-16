@@ -1,3 +1,4 @@
+import { surfaceMaps } from './materials.js'
 import { workshop } from './landmarks.js'
 import * as T from 'three'
 // All signs are typeset locally, including the large paintings on the avenue.
@@ -90,18 +91,6 @@ export function districts(scene, buildings, add, solid, lit, greens, ambient, wo
   )
   sign(
     scene,
-    24.93,
-    3.03,
-    30,
-    6.4,
-    1.72,
-    'P O R T I C O',
-    'E S P R E S S O       •       N E W   Y O R K',
-    '#ffdc90',
-    '#16292b',
-  )
-  sign(
-    scene,
     X - 0.03,
     2.7,
     20,
@@ -146,21 +135,68 @@ export function districts(scene, buildings, add, solid, lit, greens, ambient, wo
   block(22.1, 0.775, 30, 1.12, 1.03, 10, 0x29524c)
   add(22.1, 1.292, 30, 1.27, 0.09, 10.22, 0xcbb08a)
   for (let i = 0; i < 40; i++) add(21.52, 0.78, 25.14 + 0.25 * i, 0.055, 0.88, 0.037, brass)
-  for (const z of [26, 34]) {
-    for (let j = 0; j < 4; j++) {
-      add(24.58, 1.12 + 0.59 * j, z, 0.86, 0.09, 2.7, oak)
-      for (let k = 0; k < 9; k++)
-        wood.push([
-          24.43,
-          1.33 + 0.59 * j,
-          z - 1.17 + 0.291 * k,
-          0.098,
-          0.32,
-          0.098,
-          [brass, metal, 0xc1683b][(j + k) % 3],
-        ])
+  // Backlit joinery panels share a sheet. Fixtures and counters sit in front.
+  if (typeof document !== 'undefined') {
+    const m = new T.MeshBasicMaterial({ map: surfaceMaps().cafeArt.value, color: 0xffe7d0 })
+    function panel(x, z, width, dir, back) {
+      const g = new T.PlaneGeometry(width, 4.42),
+        uv = g.attributes.uv
+      for (let i = 0; i < uv.count; i++) uv.setY(i, uv.getY(i) * 0.485 + (back ? 0.511 : 0.006))
+      const mesh = new T.Mesh(g, m)
+      mesh.rotation.y = dir
+      mesh.position.set(x, 2.49, z)
+      scene.add(mesh)
     }
+    for (const side of [-1, 1]) {
+      panel(24.96, 30 + side * 3.96, 7.95, -Math.PI / 2, true)
+      panel(room.x, 30 + side * 7.85, room.w, side === 1 ? Math.PI : 0, false)
+      for (const x of [15.3, 23.6])
+        for (const r of [0, 0.17]) {
+          add(x + r, 2.41, 30 + side * 7.71, 0.1, 4.28, 0.09, brass)
+        }
+    }
+    const tile = new T.MeshStandardMaterial({
+      color: 0x86604e,
+      map: surfaceMaps().stoneMap.value,
+      metalness: 0.16,
+      roughness: 0.32,
+    })
+    const floor = new T.Mesh(new T.PlaneGeometry(room.w, 15.6), tile)
+    const uv = floor.geometry.attributes.uv
+    for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * 4, uv.getY(i) * 5)
+    floor.rotation.x = -Math.PI * 0.5
+    floor.position.set(room.x, 0.288, 30)
+    floor.receiveShadow = true
+    scene.add(floor)
   }
+  for (const z of [22.55, 37.45]) {
+    block(18.71, 0.59, z, 7.41, 0.55, 0.66, 0x803020)
+    block(18.7, 1.05, z + Math.sign(z - 30) * 0.2, 7.41, 0.87, 0.23, 0x773929)
+    lit.push([19.43, 4.33, z, 10.4, 0.047, 0.067, 0xffd78b])
+  }
+  for (let i = 0; i < 11; i++) {
+    const z = 22.72 + i * 1.44
+    add(24.69, 4.01, z, 0.39, 1.35, 0.115, brass)
+    add(24.74, 0.75, z, 0.32, 0.93, 0.13, metal)
+  }
+  for (const z of [24.9, 29.8, 34.45])
+    for (const x of [21.92, 22.2]) {
+      turn(
+        x,
+        1.343,
+        z,
+        [
+          [0, 0],
+          [0.11, 0],
+          [0.12, 0.044],
+          [0.106, 0.056],
+          [0.07, 0.08],
+          [0.09, 0.19],
+          [0, 0.19],
+        ],
+        0xe6d6bf,
+      )
+    }
   for (const z of [27, 31.8]) {
     // Rolled steel shell and an overhanging group head, two espresso stations.
     const body = new T.Shape()
@@ -254,63 +290,42 @@ export function districts(scene, buildings, add, solid, lit, greens, ambient, wo
   }
   for (const z of [24, 27, 33.4, 36.4])
     for (const x of [16.1, 19.5]) {
-      wood.push(
-        [x, 0.97, z, 0.73, 0.11, 0.73, oak],
-        [x, 0.61, z, 0.085, 0.69, 0.085, metal],
-        [x, 0.34, z, 0.4, 0.09, 0.4, metal],
-        [x, 1.1, z, 0.08, 0.16, 0.08, 0xf1dfa7],
+      turn(
+        x,
+        1.05,
+        z,
+        [
+          [0, 0],
+          [0.074, 0],
+          [0.089, 0.117],
+          [0.071, 0.117],
+          [0.065, 0.021],
+          [0, 0.021],
+        ],
+        0xffe6bb,
       )
-      solid(x, z, 1.12, 1.12, 0.28, 1.03)
-      for (const k of [-1, 1]) {
-        const seat = z + k * 0.99
-        solid(x, seat, 0.55, 0.52, 0.28, 0.77)
-        solid(x, z + k * 1.2, 0.55, 0.084, 0.7, 1.31)
-        turn(
-          x,
-          0.67,
-          seat,
-          [
-            [0, 0],
-            [0.225, 0],
-            [0.269, 0.044],
-            [0.26, 0.09],
-            [0.205, 0.119],
-            [0, 0.119],
-          ],
-          0x285854,
-          12,
-        )
-        for (const i of [-1, 1])
-          for (const j of [-1, 1])
-            rod(
-              [x + i * 0.199, 0.293, seat + j * 0.206],
-              [x + i * 0.139, 0.688, seat + j * 0.142],
-              0.021,
-              oak,
-              0.034,
-            )
-        curve(
-          [
-            [x - 0.19, 0.716, seat + 0.13 * k],
-            [x - 0.226, 1.159, seat + 0.197 * k],
-            [x, 1.29, seat + 0.227 * k],
-            [x + 0.226, 1.159, seat + 0.197 * k],
-            [x + 0.19, 0.716, seat + 0.13 * k],
-          ],
-          0.033,
-          oak,
-          12,
-        )
-        for (const i of [-1, 0, 1])
-          rod(
-            [x + 0.09 * i, 0.736, seat + 0.182 * k],
-            [x + 0.081 * i, 1.266, seat + 0.226 * k],
-            0.018,
-            brass,
-          )
-      }
+      curve(
+        [
+          [x + 0.08, 1.14, z],
+          [x + 0.133, 1.11, z],
+          [x + 0.08, 1.07, z],
+        ],
+        0.012,
+        0xffe6bb,
+        7,
+      )
       ambient.push([x, 0.292, z, 3, 1, 3.67, 0xffffff])
       rod([x, 4.76, z], [x, 3.67, z], 0.017, metal)
+      for (let k = 0; k < 8; k++) {
+        const r = (k * Math.PI) / 4
+        rod(
+          [x + 0.316 * Math.cos(r), 3.23, z + 0.316 * Math.sin(r)],
+          [x + 0.122 * Math.cos(r), 3.58, z + 0.122 * Math.sin(r)],
+          0.012,
+          brass,
+        )
+      }
+      lit.push([x, 3.22, z, 0.285, 0.083, 0.285, 0xffe7a7])
       turn(
         x,
         3.25,
@@ -338,8 +353,8 @@ export function districts(scene, buildings, add, solid, lit, greens, ambient, wo
         ],
         0xffe398,
       )
-      add(x + 0.222, 1.037, z - 0.129, 0.29, 0.019, 0.22, 0x694038, 0.36)
-      add(x + 0.222, 1.049, z - 0.129, 0.269, 0.008, 0.201, 0xe8d1b5, 0.36)
+      add(x + 0.222, 1.074, z - 0.129, 0.29, 0.019, 0.22, 0x694038, 0.36)
+      add(x + 0.222, 1.086, z - 0.129, 0.269, 0.008, 0.201, 0xe8d1b5, 0.36)
     }
   finish(35, 'Pórtico · ebanistería y cafeteras', 0.22)
   for (const k of [-1, 1]) {
@@ -408,18 +423,6 @@ export function districts(scene, buildings, add, solid, lit, greens, ambient, wo
         greens.push([x0 - 1.48, y - 6.86, z + k * 4.05, 1.32, 0.72, 0.61, 0x547539, k])
       }
     }
-  }
-  const art = [
-    ['JAZZ', '09   /   THE HALL', '#ffc36d', '#562432'],
-    ['FORM', 'GALLERY   •   58 ST', '#95eee7', '#143449'],
-    ['NOIR', 'MIDNIGHT   CINEMA', '#f09b8e', '#212235'],
-  ]
-  for (const [i, o] of buildings.filter((b) => Math.abs(b.x) < 30 && b.y > 40 && b.base < 7).entries()) {
-    if (i % 2) continue
-    const side = o.x < 0 ? 1 : -1
-    const x = o.x + side * (o.w / 2 + 0.67)
-    add(x, 19.5, o.z, 0.19, 19, 8.95, metal)
-    sign(scene, x + 0.105 * side, 19.5, o.z, 8.7, 18.74, ...art[i % 3], (side * Math.PI) / 2, true)
   }
   // Pavilion and seating around the park crossing
   for (const [x, z] of [

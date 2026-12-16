@@ -1,3 +1,4 @@
+import { coachwork } from './coachwork.js'
 import * as T from 'three'
 // Cross-sections in local coordinates. The ends taper inward at both bumpers.
 function shell(sections) {
@@ -34,6 +35,7 @@ function shell(sections) {
   return g
 }
 export function fleet(scene, software) {
+  const trim = coachwork(scene)
   const body = shell([
     [-2.21, 0.79, 0.36, 0.82, 0.68],
     [-2.08, 0.93, 0.26, 0.95, 0.82],
@@ -43,8 +45,8 @@ export function fleet(scene, software) {
     [2.19, 0.77, 0.34, 0.72, 0.69],
   ])
   const glass = shell([
-    [-1.82, 0.8, 0.86, 1.07, 0.71],
-    [-1.08, 0.85, 0.91, 1.47, 0.72],
+    [-1.85, 0.8, 0.86, 1.018, 0.71],
+    [-1.04, 0.85, 0.91, 1.462, 0.72],
     [-0.51, 0.87, 0.9, 1.53, 0.72],
     [0.36, 0.85, 0.86, 1.47, 0.7],
     [1.24, 0.79, 0.8, 0.96, 0.74],
@@ -87,8 +89,10 @@ export function fleet(scene, software) {
     c = new T.Color()
   let count = 0
   return {
-    car(a, x, z) {
+    car(a, x, z, near) {
       transform.position.set(x, 0, z)
+      transform.rotation.order = 'YXZ'
+      transform.rotation.x = a.pitch || 0
       transform.rotation.y = a.z ? (a.lane > 0 ? 0 : Math.PI) : (a.lane * Math.PI) / 2
       transform.scale.set(1, a.height, a.length)
       transform.updateMatrix()
@@ -96,9 +100,14 @@ export function fleet(scene, software) {
         m.setMatrixAt(count, transform.matrix)
         if (m !== parts[1]) m.setColorAt(count, c.set(a.c))
       }
+      if (near && trim.count < 80) trim.setMatrixAt(trim.count++, transform.matrix)
       count++
     },
+    start() {
+      trim.count = 0
+    },
     finish() {
+      if (trim.count) trim.instanceMatrix.needsUpdate = true
       for (const m of parts) {
         m.count = count
         m.instanceMatrix.needsUpdate = true
@@ -124,9 +133,20 @@ export function drive(vehicles, t, dt, p) {
       const d = car.offset - a.offset
       if (d > 0) clearance = Math.min(clearance, d - 5.65 - (a.bus ? 2.69 : 0) - (car.bus ? 2.69 : 0))
     }
-    const limit = Math.min(a.cruise, Math.max(0, clearance * 1.58))
-    a.v = T.MathUtils.clamp(limit, a.v - dt * 13, a.v + dt * 3.3)
+    const limit = Math.min(
+      a.cruise,
+      Math.sqrt(8.6 * Math.max(0, clearance)),
+      Math.max(0, clearance * 1.64),
+    )
+    const previous = a.v
+    a.v = T.MathUtils.clamp(limit, a.v - dt * 8.7, a.v + dt * (a.bus ? 1.65 : 3.04))
     a.v = Math.max(0, Math.min(a.v, Math.max(0, clearance) / Math.max(dt, 0.0001)))
+    a.pitch = T.MathUtils.damp(
+      a.pitch || 0,
+      T.MathUtils.clamp(((previous - a.v) * 0.0038) / Math.max(dt, 0.001), -0.012, 0.032),
+      6,
+      dt,
+    )
     a.offset += a.v * dt
     if (a.offset > 460) a.offset -= 920
   }

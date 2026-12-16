@@ -58,7 +58,7 @@ const paths = [
   'index.html',
   'dist/index.html',
 ]
-for (const folder of ['art', 'assets', 'src', 'licenses', 'tests', 'docs']) {
+for (const folder of ['art', 'assets', 'src', 'licenses', 'tests', 'docs', 'pipeline']) {
   for (const file of fs.readdirSync(folder)) paths.push(folder + '/' + file)
 }
 for (const path of paths) entries[path] = fs.readFileSync(path)

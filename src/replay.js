@@ -1,7 +1,8 @@
+import { night } from './evening.js'
 import { Vector3 } from 'three'
 // Circular storage, no images. Store the evaluated pose after IK so that
 // scrubbing does not depend on the previous blending state or frame rate.
-export function archive(hero, game) {
+export function archive(hero, game, world, applyTime) {
   const nodes = [
     hero.root,
     hero.body,
@@ -33,13 +34,18 @@ export function archive(hero, game) {
       v: new Vector3(),
       a: new Vector3(),
       b: new Vector3(),
+      c: new Vector3(),
       pair: [new Vector3(), new Vector3()],
     })
+    world?.remember(f)
+    f.night = night.value
     f.time = s.time
     next = s.time + 1 / 30 - 0.0001
     f.p.copy(s.p)
     f.v.copy(s.v)
     f.anchor = s.anchor ? f.a.copy(s.anchor) : null
+    f.elbow2 = s.elbow2 ? f.c.copy(s.elbow2) : null
+    f.fixedLength = s.fixedLength
     f.pivot = s.pivot ? f.b.copy(s.pivot) : null
     if (s.slings) for (let i = 0; i < 2; i++) f.pair[i].copy(s.slings[i])
     f.slings = s.slings ? f.pair : null
@@ -71,6 +77,7 @@ export function archive(hero, game) {
   }
   function show(i) {
     const f = get(i)
+    if (f.night !== night.value) applyTime?.(f.night)
     for (let j = 0; j < nodes.length; j++) {
       nodes[j].position.fromArray(f.pose, j * 7)
       nodes[j].quaternion.fromArray(f.pose, j * 7 + 3)

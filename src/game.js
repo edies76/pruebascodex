@@ -1,3 +1,4 @@
+import { night } from './evening.js'
 import { archive } from './replay.js'
 import { optics, cameraOrbit } from './optics.js'
 const mobile = matchMedia('(pointer:coarse)').matches
@@ -32,6 +33,7 @@ let photo = null,
   replay
 function draw(cam = game.camera) {
   const s = game.state
+  world.reflect(renderer, world.scene, cam, quality)
   render(
     world.scene,
     cam,
@@ -101,11 +103,12 @@ try {
   if (o) {
     if ([0.78, 1, 1.25, 1.5].includes(o.distance)) distance = o.distance
     if ([0, 0.5, 1].includes(o.intensity)) intensity = o.intensity
+    night.value = o.night === 0 ? 0 : 1
     styleScore = o.styleScore !== false
     slow = !!o.slow
     if ([0, 1, 2, 3].includes(o.quality)) quality = o.quality
     auto = o.auto !== false
-    assist = o.assist === 'guided' ? 'guided' : o.assist !== false
+    assist = o.assist === 'expert' ? 'expert' : o.assist === 'guided' ? 'guided' : o.assist !== false
     invert = !!o.invert
     effects = o.effects !== false
     sound = o.sound !== false
@@ -119,6 +122,7 @@ function save() {
     localStorage.setItem(
       settingsKey,
       JSON.stringify({
+        night: night.value,
         quality,
         auto,
         assist,
@@ -174,11 +178,13 @@ resize()
 addEventListener('resize', resize)
 function preferences() {
   save()
+  document.body.classList.toggle('night', !!night.value)
   document.body.classList.toggle('economy', quality === 0)
   renderer.shadowMap.enabled = quality !== 0
   renderer.shadowMap.type = T.PCFShadowMap
   if (world) {
     world.quality(quality)
+    hero.root.traverse((o) => o.userData.detail?.(quality > 0))
     world.light.castShadow = quality !== 0
   }
   if (game) {
@@ -281,6 +287,7 @@ function dialog(id) {
       ['Rendimiento', 'Equilibrada', 'Alta', 'Ultra'][quality],
       () => (quality = (quality + 1) % 4),
     )
+    option('Ambiente', night.value ? 'Noche' : 'Atardecer', () => (night.value = 1 - night.value))
     option(
       'Sensibilidad',
       sensitivity.toFixed(2).replace('.', ','),
@@ -288,8 +295,10 @@ function dialog(id) {
     )
     option(
       'Anclaje',
-      assist === 'guided' ? 'Guiado' : assist ? 'Asistido' : 'Manual',
-      () => (assist = assist === true ? 'guided' : assist ? false : true),
+      assist === 'expert' ? 'Experto' : assist === 'guided' ? 'Guiado' : assist ? 'Asistido' : 'Manual',
+      () =>
+        (assist =
+          assist === true ? 'guided' : assist === 'guided' ? false : assist === false ? 'expert' : true),
     )
     option('Cámara dinámica', auto ? 'Sí' : 'No', () => (auto = !auto))
     option(
@@ -312,10 +321,10 @@ function dialog(id) {
       row('Descargar proyecto', 'ZIP ↓', () => download('Proyecto.zip'))
     }
     note(
-      'Anclaje guiado recoge cuerda al acercarte al suelo. Asistido elige el punto y te deja controlar la longitud. Manual usa la retícula.',
+      'Anclaje guiado recoge cuerda al acercarte al suelo. Asistido elige el punto y te deja controlar la longitud. Manual usa la retícula. En Experto, orienta el cuerpo y recoge con Mayús al pasar abajo. C da cuerda.',
     )
     note(
-      'Rendimiento reduce la resolución y desactiva las sombras dinámicas. Alta añade suavizado y luz difusa en los reflejos. Ultra aumenta la resolución y el muestreo. La ralentización se desactiva en contrarreloj.',
+      'Rendimiento aligera las mallas y las sombras. Alta añade reflejos de la calle sobre el asfalto húmedo. Ultra aumenta la resolución y el muestreo. La ralentización se desactiva en contrarreloj.',
     )
   } else if (id === 'routes') {
     note(
@@ -353,6 +362,7 @@ function dialog(id) {
       resume()
     })
     for (const [label, ...spot] of [
+      ['Plaza del Atlas', -26.15, 1.215, -54.1, 0],
       ['Café Pórtico', 11, 1.215, 30, Math.PI / 2],
       ['Parque del Este', 179, 1.39, 48, Math.PI / 2],
       ['Circuito de parkour', 170, 1.215, 46, 0],
@@ -502,6 +512,7 @@ function home() {
   hero.root.position.set(0, 0, 0)
   hero.root.rotation.set(0, 0, 0)
   $('#hud').hidden = true
+  hero.root.traverse((o) => o.userData.detail?.(true))
   hero.studio()
   renderer.shadowMap.enabled = false
   resize()
@@ -523,7 +534,10 @@ $('#start').onclick = () => {
           await world.ready
           game = gameplay(world, hero, fx)
           trial = sprint(game, fx)
-          historyBuffer = archive(hero, game)
+          historyBuffer = archive(hero, game, world, (value) => {
+            night.value = value
+            world.quality(quality)
+          })
         } else {
           world.scene.add(hero.root)
           hero.play()
@@ -627,6 +641,11 @@ function dispatch(code, down) {
   if (down) {
     if (action === 'KeyH') {
       togglePhoto()
+      return
+    }
+    if (action === 'KeyN') {
+      night.value = 1 - night.value
+      preferences()
       return
     }
     if (action === 'KeyG') {
@@ -791,7 +810,7 @@ function animate(ms) {
   game.tick(
     slow && !trial.active && game.input.aim && !game.state.ground && !game.state.wall ? dt * 0.68 : dt,
   )
-  if (!software) {
+  if (!software && !night.value) {
     const disk = V(-0.052, 0.212, -1).multiplyScalar(1300).add(game.camera.position).project(game.camera)
     const glow = $('#glow')
     glow.style.opacity =

@@ -59,6 +59,27 @@ function portrait(kind, skin, hair) {
     ellipsoid(0, 0.76, -0.056, 0.099, 0.068, 0.133, 0x354658)
     ellipsoid(0, 0.736, -0.164, 0.091, 0.01, 0.091, 0x273544)
   }
+  for (const side of [-1, 1]) {
+    ellipsoid(side * 0.032, 0.686, -0.163, 0.002, 0.0018, 0.0016, 0xd9dacf)
+    if (kind === 2 || kind === 4) {
+      const frame = new T.TorusGeometry(0.023, 0.0028, 4, 14)
+        .scale(1, 0.76, 1)
+        .translate(0.032 * side, 0.682, -0.17)
+      parts.push(tint(frame, new T.Color(0x312527)))
+    }
+    if (!kind || kind === 3) ellipsoid(side * 0.084, 0.636, -0.041, 0.006, 0.015, 0.008, 0xf7bc66)
+    for (let i = 0; i < 5; i++)
+      ellipsoid(
+        side * (0.018 + 0.012 * i),
+        0.78 - 0.008 * i,
+        -0.091 + 0.016 * i,
+        0.021,
+        0.028,
+        0.071,
+        hair,
+        side * 0.36,
+      )
+  }
   const g = mergeGeometries(parts)
   parts.forEach((g) => g.dispose())
   return new T.Mesh(g, cloth)
@@ -88,6 +109,25 @@ export function commuter(kind) {
     new T.MeshStandardMaterial({ color: 0x182232, roughness: 0.26 }),
   )
   root.add(body, hips, phone)
+  if (kind === 3 || kind === 0 || kind === 4) {
+    const pack = new T.Mesh(
+      new T.CapsuleGeometry(0.139, 0.118, 5, 11),
+      new T.MeshStandardMaterial({ color: kind === 3 ? 0x234456 : 0x563e36, roughness: 0.79 }),
+    )
+    pack.scale.z = 0.55
+    pack.position.set(0, 0.268, 0.133)
+    body.add(pack)
+    for (const side of [-1, 1]) {
+      const belt = new T.Mesh(
+        new T.TorusGeometry(0.128, 0.013, 5, 16),
+        new T.MeshLambertMaterial({ color: 0x352926 }),
+      )
+      belt.position.set(0.115 * side, 0.307, 0)
+      belt.scale.y = 1.35
+      belt.rotation.y = 1.57
+      body.add(belt)
+    }
+  }
   root.rotation.y = Math.PI
   root.position.y = 1.012
   const animate = suit(root, cloth, (g) => {
@@ -118,7 +158,13 @@ export function commuter(kind) {
           const extra = arm ? 0.07 : 0.186
           p.setXYZ(i, x + (x - center) * extra, y, z * (1 + extra) + fold * 0.5)
         }
-        light *= 0.88 + 8 * fold
+        light *= 0.88 + 13 * fold
+        if (!lower && !arm) {
+          if (kind === 3 && y > 0.15 && y < 0.26) light *= 1.36
+          if (jacket && Math.abs(abs - 0.092) < 0.005) light *= 0.42
+          if (jacket && z < 0 && abs < 0.057 * (1 + Math.sin(y * 19))) light *= 2.33
+        }
+        if (lower && Math.abs(y + 0.46) < 0.038) light *= 0.73 + 0.2 * Math.cos(y * 142)
       }
       if (hand) {
         const wrist = sign * 0.508
@@ -142,12 +188,17 @@ export function commuter(kind) {
     phase = 0
   return {
     root,
-    update(t, dt, a, action, watch, p) {
-      phone.visible = a.phone && !watch
+    update(t, dt, a, action, watch, p, replay) {
+      phone.visible = !!a.phone && !watch
       const run = action === 'Run'
       amount = damp(amount, action === 'Walk' || run ? 1 : 0, 14, dt)
       hello = damp(hello, action === 'Victory' ? 1 : 0, 9, dt)
       phase = (phase + amount * dt * (run ? 1.53 : 0.965)) % 1
+      if (replay) {
+        amount = +(action === 'Walk' || run)
+        hello = +(action === 'Victory')
+        phase = (t * (run ? 1.53 : 0.965) + a.offset) % 1
+      }
       body.rotation.set(
         -0.027 - amount * (run ? 0.23 : 0.065),
         Math.sin(phase * 6.28) * amount * 0.13,

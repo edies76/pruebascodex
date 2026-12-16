@@ -60,8 +60,10 @@ export function cameraOrbit(game, world, draw) {
   const offset = cam.position.clone().sub(center)
   const pose = new T.Spherical().setFromVector3(offset)
   let time = game.state.time
+  let current
   function orbit(dx = 0, dy = 0, zoom = 0, fov = 0, frame) {
     if (frame) {
+      current = frame
       center.copy(frame.p)
       time = frame.time
     }
@@ -78,7 +80,7 @@ export function cameraOrbit(game, world, draw) {
     cam.aspect = innerWidth / innerHeight
     cam.fov = T.MathUtils.clamp(cam.fov + fov, 18, 94)
     cam.updateProjectionMatrix()
-    world.update(cam, center, time, true)
+    world.update(cam, center, time, true, current)
     draw(cam)
   }
   orbit()

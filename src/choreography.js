@@ -172,7 +172,7 @@ export function choreography(hero, scene) {
       : s.pull
         ? -0.94
         : s.anchor
-          ? swing * 0.9
+          ? swing * 1.12
           : s.diving
             ? -2.65
             : s.wall
@@ -184,7 +184,7 @@ export function choreography(hero, scene) {
                   : -0.36 + clamp(s.v.y * 0.016, -0.54, 0.45)
     rotation = damp(rotation, pitch + bow[8] * web + flare[8] * flourish, 12, dt)
     const sidePull = lastReach.x * Math.cos(s.facing) + lastReach.z * Math.sin(s.facing)
-    lean = damp(lean, s.anchor ? clamp(-sidePull * 0.83, -0.48, 0.48) : 0, 11, dt)
+    lean = damp(lean, s.anchor ? clamp(-sidePull * 1.13, -0.72, 0.72) : 0, 11, dt)
     const spin =
       s.anchor && s.spiral
         ? s.spinHand * smoothstep(1 - s.spiral / 0.74, 0, 1)
@@ -228,7 +228,7 @@ export function choreography(hero, scene) {
       0.26 * air * (1 - web) * (1 - dive) +
       0.24 * sling +
       0.31 * s.brake -
-      0.24 * flex * web +
+      0.39 * flex * web +
       0.46 * slide +
       0.28 * glide
     tilt = damp(tilt, lerp(baseTilt, clamp(up * 0.52, -0.55, 0.48), sight), 18, dt)
@@ -266,7 +266,7 @@ export function choreography(hero, scene) {
     hero.pose(
       lerp(tilt, -0.67, perch),
       lerp(twist, 0.83, perch),
-      lerp(-0.13 * web * s.hand, 0.19, perch),
+      lerp(-(0.128 + 0.17 * flex + 0.1 * bow[9]) * web * s.hand, 0.19, perch),
       head,
       (side, shoulder, hip) => {
         const poses = stridePose(
@@ -311,7 +311,7 @@ export function choreography(hero, scene) {
           const [k, a] = leg(
             hip,
             side,
-            0.17 + Math.abs(s.bank) * 0.22,
+            0.135 + Math.abs(s.bank) * 0.48 + (leading ? 0.11 : 0.01) * flex,
             bow[index] + 0.34 * low + 0.17 * flex,
             bow[index + 2] - 0.32 * low,
           )

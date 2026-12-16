@@ -71,35 +71,6 @@ export function dressCity(buildings, add, detail, lit, greens, solid) {
         detail(x, j - 0.43, z, w + 0.79, 0.14, d + 0.79, limestone)
       }
     }
-    if (Math.abs(x + 26) < 1 && Math.abs(z + 29) < 1) {
-      // Crown of the landmark above the first park
-      for (let j = 0; j < 5; j++) {
-        const width = w - 2 - j * 4,
-          depth = d - 3 - j * 5,
-          H = y + 3.1 + j * 5.8
-        solid(x, z, width, depth, H - 3.1, H + 3.1)
-        add(x, H, z, width, 6.2, depth, 0x404958)
-        add(x, H + 2.63, z, width + 0.65, 0.48, depth + 0.57, bronze)
-        for (let s of [-1, 1]) {
-          for (let k = -2; k <= 2; k++) {
-            add(x + (k * (width - 0.66)) / 4, H, z + s * depth * 0.5, 0.32, 7, 0.63, bronze)
-            glow(
-              x + (k * (width - 0.66)) / 4,
-              H,
-              z + s * (depth * 0.5 + 0.35),
-              0.108,
-              5.02,
-              0.12,
-              0xffda84,
-            )
-            add(x + (s * width) / 2, H, z + (k * (depth - 0.66)) / 4, 0.63, 6.71, 0.38, bronze)
-          }
-        }
-      }
-      solid(x, z, 0.68, 0.68, y + 27.5, y + 50.5)
-      add(x, y + 39, z, 0.68, 23, 0.68, bronze)
-      glow(x, y + 50.5, z, 0.76, 0.7, 0.76, 0xff5138)
-    }
   }
   // Mirador deck, stainless rim, expansion joints
   for (let s of [-1, 1]) {

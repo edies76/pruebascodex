@@ -1,3 +1,4 @@
+import { cast } from './traversal.js'
 import * as T from 'three'
 import { V } from './hero.js'
 const up = V(0, 1, 0),
@@ -29,7 +30,8 @@ function line(scene) {
   const current = Array.from({ length: n + 1 }, () => V()),
     past = current.map(() => V())
   const delta = V(),
-    old = V()
+    old = V(),
+    ray = V()
   let stamp = -1
   return (a, b, slack = 0, time = 0, tension = 0, contacts) => {
     mesh.visible = !!(a && b)
@@ -88,33 +90,32 @@ function line(scene) {
         if (i) current[i].add(delta)
         if (i < n - 1) current[i + 1].sub(delta)
       }
-    // Reject deflection into solid surfaces in the neighbourhood of the wrist.
-    if (contacts)
-      for (let i = 1; i < n; i++) {
-        const p = current[i]
-        if (p.distanceToSquared(a) > 18 ** 2) break
-        for (const b of contacts)
-          if (p.x > b.x0 && p.x < b.x1 && p.y > b.base && p.y < b.y && p.z > b.z0 && p.z < b.z1) {
-            const depth = Math.min(
-              p.x - b.x0,
-              b.x1 - p.x,
-              p.y - b.base,
-              b.y - p.y,
-              p.z - b.z0,
-              b.z1 - p.z,
-            )
-            if (depth === p.x - b.x0) p.x = b.x0 - 0.02
-            else if (depth === b.x1 - p.x) p.x = b.x1 + 0.02
-            else if (depth === p.y - b.base) p.y = b.base - 0.02
-            else if (depth === b.y - p.y) p.y = b.y + 0.02
-            else if (depth === p.z - b.z0) p.z = b.z0 - 0.02
-            else p.z = b.z1 + 0.02
+    // Broad phase over the complete strand, then test all edges, including
+    // poles thinner than the spacing of the Verlet samples. Restore a clear
+    // straight chord if inertia would bend it through a solid.
+    if (contacts) {
+      const padding = sag + 1.42
+      const x0 = Math.min(a.x, b.x) - padding,
+        x1 = Math.max(a.x, b.x) + padding
+      const y0 = Math.min(a.y, b.y) - padding,
+        y1 = Math.max(a.y, b.y) + padding
+      const z0 = Math.min(a.z, b.z) - padding,
+        z1 = Math.max(a.z, b.z) + padding
+      check: for (const box of contacts) {
+        if (box.x1 < x0 || box.x0 > x1 || box.z1 < z0 || box.z0 > z1 || box.y < y0 || box.base > y1)
+          continue
+        for (let i = 0; i < n; i++) {
+          if (cast(current[i], ray.subVectors(current[i + 1], current[i]), box, -0.003) < 0.9999) {
+            for (let j = 1; j < n; j++) current[j].lerpVectors(a, b, j / n)
+            break check
           }
+        }
       }
+    }
     for (let i = 0; i <= n; i++) {
       const t = i / n
       point.copy(current[i])
-      const width = (0.009 + t * 0.014 + 0.006 * Math.cos(38 * t + time * 2)) * (1 + 0.002 * tension)
+      const width = (0.007 + t * 0.012 + 0.003 * Math.cos(38 * t + time * 2)) * (1 + 0.002 * tension)
       for (let j = 0; j < k; j++) {
         const x = Math.sin((j * Math.PI * 2) / k) * width,
           y = Math.cos((j * Math.PI * 2) / k) * width
@@ -132,6 +133,7 @@ function line(scene) {
 export function webs(scene, hero) {
   const first = line(scene),
     second = line(scene),
+    third = line(scene),
     tail = line(scene),
     strand = line(scene)
   let previous, loose
@@ -144,20 +146,22 @@ export function webs(scene, hero) {
       tail(loose.origin.clone().lerp(loose.end, u), loose.end, 1.3 * (1 - u), s.time)
     } else tail()
     if (!s.anchor) strand()
-    const hand = (side) => hero.limbs[side < 0 ? 0 : 1].palm.localToWorld(V(0, 0.048, 0))
+    third()
+    const hand = (side) => hero.limbs[side < 0 ? 0 : 1].palm.localToWorld(V(0, 0.009, 0))
     if (s.slings) {
       first(hand(-1), s.slings[0], 0, s.time, 40 * s.load)
       second(hand(1), s.slings[1], 0, s.time, 40 * s.load)
     } else if (s.anchor) {
       const end = s.pivot || s.anchor
-      const slack = s.rope - s.p.distanceTo(end) - end.distanceTo(s.anchor)
+      const slack = s.rope - s.p.distanceTo(end) - (s.fixedLength ?? end.distanceTo(s.anchor))
       const origin = hand(s.hand)
       const arrival = s.pull ? 1 : s.takeoff ? 1 - s.takeoff / 0.4 : Math.min(1, s.age / 0.098)
       const point = origin.clone().lerp(end, arrival)
       previous = { origin, end: point, anchor: s.anchor }
-      strand(origin, point, slack + 0.008, s.time + 0.15, s.tension * 0.42, s.contacts)
-      first(origin, point, slack, s.time, s.tension, s.contacts)
-      second(s.pivot, s.anchor, 0, s.time, s.tension)
+      strand(origin, point, slack + 0.008, s.time + 0.15, s.tension * 0.42, s.webContacts || s.contacts)
+      first(origin, point, slack, s.time, s.tension, s.webContacts || s.contacts)
+      second(arrival >= 1 ? s.pivot : null, s.elbow2 || s.anchor, 0, s.time, s.tension, s.webContacts)
+      if (arrival >= 1 && s.elbow2) third(s.elbow2, s.anchor, 0, s.time, s.tension, s.webContacts)
     } else {
       first()
       second()

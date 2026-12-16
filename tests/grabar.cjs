@@ -1,0 +1,182 @@
+const fs = require('node:fs'),
+  { chromium } = require('playwright')
+;(async () => {
+  const out = 'work/show6'
+  fs.mkdirSync(out, { recursive: true })
+  const b = await chromium.launch({
+    executablePath: '/usr/bin/chromium',
+    args: ['--no-sandbox', '--enable-unsafe-swiftshader'],
+  })
+  const p = await b.newPage({ viewport: { width: 1200, height: 720 } })
+  p.on('pageerror', console.error)
+  p.on('console', (e) => {
+    if (e.type() === 'error') console.error(e.text())
+  })
+  await p.addInitScript(() => {
+    const connect = AudioNode.prototype.connect
+    AudioNode.prototype.connect = function (destination, ...args) {
+      if (destination === this.context.destination && !window.rec) {
+        const sink = this.context.createMediaStreamDestination()
+        connect.call(this, sink)
+        const rec = (window.rec = new MediaRecorder(sink.stream, {
+          mimeType: 'audio/webm;codecs=opus',
+          audioBitsPerSecond: 160000,
+        }))
+        const chunks = []
+        rec.ondataavailable = (e) => chunks.push(e.data)
+        window.soundtrack = new Promise(
+          (done) =>
+            (rec.onstop = () => {
+              const reader = new FileReader()
+              reader.onload = () => done(reader.result.split(',')[1])
+              reader.readAsDataURL(new Blob(chunks, { type: 'audio/webm' }))
+            }),
+        )
+      }
+      return connect.call(this, destination, ...args)
+    }
+  })
+  const m = p.mouse,
+    k = p.keyboard,
+    wait = (ms) => p.waitForTimeout(ms)
+  await p.goto('http://localhost:3000')
+  await p.click('#start')
+  await p.waitForSelector('#hud', { state: 'visible' })
+  await wait(1260)
+  const c = await p.context().newCDPSession(p)
+  let n = 0,
+    times = []
+  c.on('Page.screencastFrame', (e) => {
+    c.send('Page.screencastFrameAck', { sessionId: e.sessionId }).catch(() => {})
+    fs.writeFileSync(out + '/' + String(n++).padStart(4, '0') + '.jpg', Buffer.from(e.data, 'base64'))
+    times.push(e.metadata.timestamp)
+  })
+  const start = await p.evaluate(() => {
+    window.rec.start(200)
+    return Date.now() / 1000
+  })
+  await c.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: 1200, maxHeight: 720 })
+  async function point(name) {
+    console.log(name, n, (times.at(-1) - start).toFixed(3), await p.innerText('#status'))
+  }
+  await wait(1300)
+  await k.down('w')
+  await m.down()
+  await wait(2260)
+  await point('arc')
+  await m.up()
+  await k.down('a')
+  await k.down('f')
+  await wait(535)
+  await k.up('f')
+  await k.up('a')
+  await wait(310)
+  await m.down()
+  await wait(1720)
+  await point('arc2')
+  await m.up()
+  await k.up('w')
+  await k.press('r')
+  await wait(330)
+  await k.press('Space')
+  await wait(610)
+  await k.down('Control')
+  await wait(620)
+  await k.up('Control')
+  await k.down('x')
+  await wait(1480)
+  await point('glide')
+  await k.press('h')
+  await wait(260)
+  await k.press('i')
+  await m.move(942, 340, { steps: 9 })
+  await wait(420)
+  await k.press('h')
+  await k.up('x')
+  await m.down()
+  await wait(1430)
+  await m.up()
+  await point('catch')
+  await k.press('g')
+  await wait(460)
+  await k.down('w')
+  await k.down('Shift')
+  await wait(1780)
+  await k.up('w')
+  await k.up('Shift')
+  await point('street')
+  async function travel(label) {
+    await k.press('p')
+    await p.getByText(label, { exact: true }).click()
+    await wait(410)
+    await point(label)
+  }
+  await travel('Café Pórtico')
+  await k.down('w')
+  await wait(1510)
+  await k.up('w')
+  await wait(370)
+  await k.press('v')
+  await wait(1200)
+  await travel('Plaza del Atlas')
+  await wait(540)
+  await k.down('w')
+  await k.down('Shift')
+  await wait(940)
+  await k.press('Space')
+  await wait(800)
+  await k.up('w')
+  await k.up('Shift')
+  await k.press('n')
+  await wait(480)
+  await travel('Distrito de las Artes')
+  await wait(810)
+  await k.down('w')
+  await k.press('Space')
+  await m.down()
+  await wait(1200)
+  await m.up()
+  await k.up('w')
+  await travel('Puente de los Vientos')
+  await k.down('w')
+  await k.down('Shift')
+  await wait(1730)
+  await k.press('Space')
+  await wait(1100)
+  await k.up('Shift')
+  await k.up('w')
+  await k.press('n')
+  await k.press('p')
+  await p.getByText('Desafíos', { exact: true }).click()
+  await p.getByText('Tres figuras en el aire', { exact: true }).click()
+  await wait(510)
+  await k.press('Space')
+  await k.down('f')
+  await wait(280)
+  await k.down('d')
+  await wait(610)
+  await k.down('w')
+  await wait(1450)
+  await k.up('d')
+  await k.up('f')
+  await k.up('w')
+  await point('combo')
+  console.log(await p.innerText('#timer'))
+  await m.down()
+  await wait(1820)
+  await m.up()
+  await wait(480)
+  const audio = await p.evaluate(() => {
+    window.rec.stop()
+    return window.soundtrack
+  })
+  await c.send('Page.stopScreencast')
+  fs.writeFileSync(out + '/audio.webm', Buffer.from(audio, 'base64'))
+  fs.writeFileSync(out + '/times.json', JSON.stringify(times))
+  fs.writeFileSync(out + '/delay.txt', String(Math.max(0, times[0] - start)))
+  console.log(n, times[0] - start, times.at(-1) - times[0], audio.length)
+  await b.close()
+})().catch((e) => {
+  console.error(e)
+  process.exit(1)
+})

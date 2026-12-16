@@ -158,3 +158,36 @@ export function wrapEdge(p, anchor, box, length) {
     }
   return result
 }
+// A taut line skirting an axis-aligned obstacle can touch one or two of its
+// vertical edges. Unfold the faces in plan and interpolate the contact heights
+// by travelled distance to avoid putting kinks in the vertical component.
+export function wrapPair(p, target, box, rope) {
+  const corners = []
+  for (const x of [box.x0 - 0.032, box.x1 + 0.032])
+    for (const z of [box.z0 - 0.032, box.z1 + 0.032]) corners.push(V(x, 0, z))
+  const length = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+  const ray = V()
+  let best = Infinity,
+    route = null
+  for (const a of corners)
+    for (const b of corners) {
+      const from = length(p, a),
+        mid = length(a, b),
+        to = length(b, target),
+        d = from + mid + to
+      if (d >= best || from < 0.07 || to < 0.02 || Math.hypot(d, p.y - target.y) > rope + 0.32) continue
+      const slope = (target.y - p.y) / d
+      a.y = p.y + slope * from
+      b.y = target.y - slope * to
+      if (Math.min(a.y, b.y) < box.base || Math.max(a.y, b.y) > box.y) continue
+      if (
+        cast(p, ray.subVectors(a, p), box) < 1 ||
+        cast(b, ray.subVectors(target, b), box) < 0.99995 ||
+        cast(a, ray.subVectors(b, a), box) < 1
+      )
+        continue
+      best = d
+      route = a === b ? [a.clone()] : [a.clone(), b.clone()]
+    }
+  return route
+}

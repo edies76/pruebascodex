@@ -92,9 +92,9 @@ export function citizens(scene, software) {
         )
   const detailed = []
   let last = 0
-  function update(rows, p, t) {
-    const dt = Math.min(0.15, t - last)
-    last = t
+  function update(rows, p, t, replay = false) {
+    const dt = replay ? 0 : Math.max(0, Math.min(0.15, t - last))
+    if (!replay) last = t
     const close = rows
       .filter((a) => a.dist < (software ? 27 : 42) ** 2)
       .sort((a, b) => a.dist - b.dist)
@@ -136,7 +136,9 @@ export function citizens(scene, software) {
             : candidate
       }
       if (!passing && a.dist > 18) a.yieldTo = null
-      const targetX = a.yieldTo ?? a.x
+      let targetX = a.yieldTo ?? a.x
+      if (!a.cross && !a.fixed && !a.customer && Math.abs(a.x) < 13 && a.z > -192 && a.z < 96)
+        targetX = side * T.MathUtils.clamp(Math.abs(targetX), 10.22, 11.94)
       a.footX = T.MathUtils.damp(a.footX ?? a.x, targetX, passing ? 7 : 3, dt)
       const stepping = Math.abs(a.footX - targetX) > 0.1
       node.position.set(
@@ -155,7 +157,8 @@ export function citizens(scene, software) {
             ? Math.atan2(p.x - a.footX, p.z - a.z)
             : a.heading
       const delta = angle - node.rotation.y
-      node.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-dt * 8))
+      if (replay) node.rotation.y = angle
+      else node.rotation.y += Math.atan2(Math.sin(delta), Math.cos(delta)) * (1 - Math.exp(-dt * 8))
       const action = stepping
         ? 'Walk'
         : watch
@@ -176,7 +179,7 @@ export function citizens(scene, software) {
           node.add(actor.person.root)
         }
         actor.person.root.visible = true
-        actor.person.update(t, dt, a, action, watch, p)
+        actor.person.update(t, dt, a, action, watch, p, replay)
         continue
       }
       if (actor.current !== actions[action]) {
@@ -186,6 +189,10 @@ export function citizens(scene, software) {
         next.time = a.offset % next.getClip().duration
         next.timeScale = action === 'Walk' ? 1.13 : action === 'Run' ? 1.32 : 1
         actor.current = next
+      }
+      if (replay) {
+        mixer.setTime(t)
+        continue
       }
       actor.step = (actor.step || 0) + dt
       if (a.dist > 22 ** 2 && actor.step < 1 / 24) continue
